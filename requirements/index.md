@@ -1,6 +1,6 @@
 # demo-script
 
-Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries passed all 13 tests on each. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
+Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries each passed 15 tests with 109 assertions. Bash, PowerShell 5.1 and 7, CMD and self-update passed local release checks. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
 
 ## Record a demonstration · Must have
 
@@ -35,3 +35,10 @@ The steps DSL keeps browser actions portable across engines. Playwright handles 
 13. Author can smoothly zoom to a locator or viewport rectangle, dim surrounding content to focus attention, interact while zoomed and restore framing. Preserve captions and pointer alignment. Verify frames and element clicks.
 14. Linux x64, Windows x64 and macOS (Intel and Apple Silicon) use native browser and encoder assets automatically. A build of the standalone binary on a supported host bundles assets for that host. Run native suites where possible and add CI per platform.
 15. A terminal demo runs a real PTY with an argv command in a local xterm.js screen. Demonstrate typing, special keys, waiting for text, capture PNG/video, focus terminal rows, and clean up on error. Use the same page, capture, driver and recording machinery. Reject unsupported input. Use Bun.Terminal.
+
+## Release and session controls
+
+16. 1440x1080 default web, terminal and API including screenshots and video. Capture real examples for README.
+17. Opt-in --interactive on web starts a local login before recording; resume with session, don't publish login frames or store credentials. Test on CI.
+18. Install verified native assets from GitHub Releases for linux-x64, windows-x64, darwin-x64, darwin-arm64 using install.sh, install.ps1, install.cmd. Asset demoscript-OS-ARCH[.exe] and matching .sha256 with hex digest. User bin ~/.local/bin. CLI --version prints 0.1.0; self-update via verified assets, reject downgrade.
+19. CI exercises native binaries, installer tests including both CMD and PS1 and self-update. Tag v0.1.0 stages draft release; publish only after success. No bypass on failure.

@@ -35,6 +35,10 @@ for (const name of ["web", "api", "books"]) {
       expect(result.status).toBe(0)
       const file = Bun.file(path)
       expect(file.size).toBeGreaterThan(10000)
+      // Matroska PixelWidth and PixelHeight, unsigned big-endian.
+      const header = Buffer.from(await file.slice(0, 4096).arrayBuffer())
+      expect(header.includes(Buffer.from([0xb0, 0x82, 0x05, 0xa0]))).toBe(true)
+      expect(header.includes(Buffer.from([0xba, 0x82, 0x04, 0x38]))).toBe(true)
       if (name === "books") expect(await Bun.file(join(scratch, "books.png")).size).toBeGreaterThan(1000)
       expect(await file.slice(0, 4).bytes()).toEqual(new Uint8Array([26, 69, 223, 163]))
     },
@@ -142,9 +146,9 @@ test("DOM callback captures full pages, viewport and elements", async () => {
     expect(data.readUInt32BE(0)).toBe(0x89504e47)
     return [data.readUInt32BE(16), data.readUInt32BE(20)]
   }
-  expect(await dimensions("shots/view")).toEqual([1280, 720])
-  expect((await dimensions("full"))[1]).toBeGreaterThan(720)
-  expect((await dimensions("field"))[0]).toBeLessThan(1280)
+  expect(await dimensions("shots/view")).toEqual([1440, 1080])
+  expect((await dimensions("full"))[1]).toBeGreaterThan(1080)
+  expect((await dimensions("field"))[0]).toBeLessThan(1440)
 }, 60000)
 test("screenshot only and ambiguous input", async () => {
   await Bun.write(
@@ -180,3 +184,88 @@ test("terminal timeout closes session without a video", async () => {
   expect(result.error).toContain("Timed out waiting for terminal output")
   expect(existsSync(join(scratch, "timeout.webm"))).toBe(false)
 }, 30000)
+
+test("interactive web login hands the session to the recording", async () => {
+  const site = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () =>
+      new Response(
+        `<form><input><input type="password"><button>Sign in</button></form>
+      <script>
+        const form = document.querySelector("form")
+        form.onsubmit = event => {
+          event.preventDefault()
+          if (form[0].value === "Ada" && form[1].value === "test+pass") {
+            document.cookie = "login=ok"
+            localStorage.user = "Ada"
+            sessionStorage.active = "yes"
+          }
+        }
+        if (document.cookie === "login=ok" && localStorage.user === "Ada" && sessionStorage.active === "yes")
+          form.replaceWith("Welcome Ada")
+      </script>`,
+        { headers: { "Content-Type": "text/html" } },
+      ),
+  })
+  await Bun.write(
+    join(scratch, "login.ts"),
+    `export default {url:"${site.url}",steps:"expect text=Welcome Ada"}`,
+  )
+  const proc = Bun.spawn([...launch, "--interactive", "login.ts"], {
+    cwd: scratch,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const errors = new Response(proc.stderr).text()
+  try {
+    let output = "",
+      resumed = false
+    for await (const chunk of proc.stdout) {
+      output += new TextDecoder().decode(chunk)
+      const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/[\w-]+\//)?.[0]
+      if (!url || resumed) continue
+      expect((await fetch(new URL("/", url))).status).toBe(404)
+      expect((await fetch(new URL("/wrong/frame", url))).status).toBe(404)
+      expect(await (await fetch(url)).text()).toContain("Resume")
+      const frame = await fetch(url + "frame")
+      expect(frame.headers.get("Cache-Control")).toContain("no-store")
+      expect(frame.headers.get("Content-Type")).toBe("image/jpeg")
+      expect((await frame.bytes()).length).toBeGreaterThan(1000)
+      const send = (data: object, origin = new URL(url).origin) =>
+        fetch(url + "input", {
+          method: "POST",
+          headers: { Origin: origin, "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        })
+      expect((await send({ type: "resume" }, "https://invalid.example")).status).toBe(403)
+      for (const event of [
+        { type: "click", x: 20, y: 16 },
+        { type: "text", value: "Ada" },
+        { type: "key", value: "Tab" },
+        { type: "text", value: "test+pass" },
+        { type: "key", value: "Enter" },
+        { type: "wheel", x: 20, y: 16, dx: 0, dy: 80 },
+      ])
+        expect((await send(event)).ok).toBe(true)
+      expect(existsSync(join(scratch, "login.webm"))).toBe(false)
+      expect((await send({ type: "resume" })).ok).toBe(true)
+      resumed = true
+    }
+    expect(await errors).toBe("")
+    expect(await proc.exited).toBe(0)
+    expect(resumed).toBe(true)
+    expect(output).not.toContain("test+pass")
+    expect(Bun.file(join(scratch, "login.webm")).size).toBeGreaterThan(1000)
+  } finally {
+    if (proc.exitCode === null) proc.kill()
+    site.stop(true)
+  }
+}, 60000)
+
+test("CLI version matches package", async () => {
+  const proc = Bun.spawnSync([...launch, "--version"])
+  expect(proc.stdout.toString().trim()).toBe(
+    (await Bun.file(join(import.meta.dir, "package.json")).json()).version,
+  )
+})

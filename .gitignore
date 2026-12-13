@@ -3,3 +3,5 @@ dist/
 *.webm
 *.tgz
 .bundle-*.ts
+
+!media/*.webm

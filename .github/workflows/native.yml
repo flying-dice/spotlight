@@ -1,15 +1,40 @@
-name: Native recording
+name: Native recording and release
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+
 jobs:
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check version and open a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$tag" = "v$(jq -r .version package.json)"
+          if gh release view "$tag" --json isDraft > draft.json; then
+            jq -e '.isDraft == true' draft.json
+          else
+            gh release create "$tag" --verify-tag --draft --title "DemoScript $tag" \
+              --notes "Standalone recorders for Windows, Linux and macOS. See the README for installation and examples."
+          fi
+
   record:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,7 +44,8 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run build
-      - run: bun test
+      - name: Record, sign in and capture screenshots from source
+        run: bun test
       - name: Exercise the standalone recorder
         shell: bash
         run: |
@@ -29,3 +55,61 @@ jobs:
             export DEMOSCRIPT="$PWD/dist/demoscript"
           fi
           bun test
+      - run: bun stage.ts
+      - name: Test Bash installer and corrupt download rejection
+        if: runner.os != 'Windows'
+        run: bash test-install.sh dist
+      - name: Test install.ps1 (PowerShell 7 and 5.1) and install.cmd
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./test-install.ps1 dist
+      - name: Test executable replacement and checksum rejection
+        run: bun test-update.ts dist
+      - name: Preserve tested release assets
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-${{ matrix.os }}
+          path: dist/demoscript-*
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 2
+          overwrite: true
+
+  publish:
+    needs: [draft, record]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.draft.result == 'success' && needs.record.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tested-*
+          path: verified
+          merge-multiple: true
+      - name: Verify four binaries, upload assets and publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+          assets=(install.sh install.cmd install.ps1)
+          for os in linux-x64 darwin-x64 darwin-arm64 windows-x64.exe; do
+            file="verified/demoscript-$os"
+            test "$(sha256sum < "$file" | cut -d' ' -f1)" = "$(cat "$file.sha256")"
+            assets+=("$file" "$file.sha256")
+          done
+          gh release upload "$tag" --clobber "${assets[@]}"
+          id=$(gh release view "$tag" --json databaseId --jq .databaseId)
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" > uploaded.json
+          for file in "${assets[@]}"; do
+            hash=$(sha256sum < "$file" | cut -d' ' -f1)
+            jq -e --arg name "$(basename "$file")" --arg hash "sha256:$hash" \
+              'any(.assets[]; .name == $name and .digest == $hash)' uploaded.json
+          done
+          gh release edit "$tag" --draft=false

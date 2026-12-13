@@ -1,8 +1,64 @@
 # DemoScript
 
-Turn a short TypeScript file into a silent, captioned 1280 × 720 WebM. The same commands drive websites, local Scalar API references and real interactive terminals. Cursor travel, clicks, typing counts and keyboard shortcuts appear in the video.
+Record a website, a REST API in Scalar, or a real terminal with a short TypeScript file. DemoScript writes silent **1440 × 1080 (4:3)** WebM video and PNG screenshots. Cursor movement, clicks, typing counts, keyboard shortcuts, captions and zoom are illustrated as the script runs.
 
-## Run
+## Watch the demos
+
+Select a preview to open its full-resolution WebM. These recordings use local fixtures and a shell echo command.
+
+| [Browser](media/web.webm) | [Scalar API](media/books.webm) | [Terminal](media/terminal.webm) |
+| --- | --- | --- |
+| [![Search the market and focus on stock](media/web.gif)](media/web.webm) | [![Send a GET request and show the response](media/books.gif)](media/books.webm) | [![Correct a command and highlight its output](media/terminal.gif)](media/terminal.webm) |
+| [Web script](examples/web.ts) | [OpenAPI and script](examples/books.ts) | [Terminal script](examples/terminal.ts) |
+
+## Install
+
+Download a [standalone release](https://github.com/flying-dice/demoscript/releases/latest) or use one of the installers. Each selects the native executable, verifies its SHA-256 against the matching release checksum, and installs into `~/.local/bin`. Add that directory to your PATH if needed. No administrator access or Bun installation is required for the native build. Linux needs standard Chromium system libraries and fonts.
+
+### Linux x64 and macOS (Apple Silicon or Intel)
+
+```bash
+curl -fsSLo install.sh https://github.com/flying-dice/demoscript/releases/latest/download/install.sh
+bash install.sh
+```
+
+### Windows x64 · PowerShell
+
+```powershell
+Invoke-WebRequest -UseBasicParsing https://github.com/flying-dice/demoscript/releases/latest/download/install.ps1 -OutFile install.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+### Windows x64 · Command Prompt
+
+```bat
+curl.exe -fsSLo install.cmd https://github.com/flying-dice/demoscript/releases/latest/download/install.cmd
+install.cmd
+```
+
+Review downloaded scripts before running them. CMD checks the pinned PowerShell installer before invoking it. For a specific release, pass `--version v0.1.0` to Bash or `-Version v0.1.0` to either Windows installer. Change the destination with `--install-dir DIR` or `-InstallDir DIR`.
+
+## Update the standalone CLI
+
+```sh
+demoscript --version
+demoscript self-update --check
+demoscript self-update
+```
+
+The updater checks the latest published stable GitHub release, verifies the checksum and executable version, and refuses downgrades. It needs write access to the installation directory. Windows keeps the previous executable as `demoscript.exe.previous`. Bun users can pin a release with `bunx github:flying-dice/demoscript#v0.1.0 my-demo.ts`.
+
+## Sign in before recording
+
+```sh
+demoscript --interactive my-demo.ts
+```
+
+For an HTTP or HTTPS web demo, start with the page that requires sign-in. Open the private loopback link printed in the terminal on the same machine. Verify the site origin, use the live browser view to sign in, then select **Resume** once the desired page has loaded. The script can also opt in with `interactive: true` beside `url`.
+
+The sign-in view runs before video capture. On Resume, the viewer closes and the recorder loads the final URL in a new context with cookies, local storage, IndexedDB and that origin's session storage transferred in memory. The page reloads. Unsaved form state, separate popups and hardware passkeys are outside this flow. Keep the viewer link private, use a demo account, and check the recorded page for sensitive data.
+
+## Run with Bun
 
 On Windows x64, Linux x64 (including Ubuntu in WSL) or macOS (Intel and Apple Silicon), install Bun 1.4.5 or newer and run this from the folder containing your script.
 
@@ -113,6 +169,10 @@ Use an executable and arguments in terminal.command. Optional cwd and env config
 Use Bun 1.4.5 or newer or a current standalone build. Commands run locally with the agent's permissions and inherited environment. Use a clean working directory. Never enter credentials or display secret environment values. No audio is recorded.
 
 See [the interactive terminal demo](examples/terminal.ts) for a correction with Backspace. DemoScript uses Bun.Terminal with ConPTY on Windows and a POSIX PTY on Linux and macOS. It renders the session in a 94-column, 22-row xterm.js viewport.
+
+## Releases
+
+A stable `vMAJOR.MINOR.PATCH` tag matching package.json starts the [GitHub workflow](.github/workflows/native.yml). It opens a draft, builds all four native binaries, exercises the source and compiled recorder, tests the installers against the staged binaries and verifies self-update. The Windows runner exercises install.ps1 on PowerShell 7 and 5.1 and runs install.cmd. Only a green matrix can upload the tested files and publish the draft. A failed or cancelled installer run leaves the release unpublished.
 
 ## Build and verify
 

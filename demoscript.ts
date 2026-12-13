@@ -6,6 +6,7 @@ import { brotliDecompressSync } from "node:zlib"
 
 // The compiler replaces this line with file imports. Keep Playwright's on-disk layout.
 const embedded: Record<string, string> = {}
+const VERSION = "0.1.0"
 const root = import.meta.dir
 const browserFile = "@sparticuz/chromium/bin/chromium.br"
 const scalarFile = "@scalar/api-reference/dist/browser/standalone.js"
@@ -72,7 +73,7 @@ async function compile() {
   }
 }
 
-async function record(input: string, output?: string) {
+async function record(input: string, output?: string, interactive = false) {
   const script = resolve(input)
   const destination = resolve(output ?? basename(input).replace(/\.ts$/, "") + ".webm")
   if (!existsSync(script)) throw Error("Missing demo script " + script)
@@ -87,6 +88,9 @@ async function record(input: string, output?: string) {
       )
     if (demo.run !== undefined && (typeof demo.run !== "function" || demo.steps !== undefined))
       throw Error("Supply either async run or legacy steps")
+    interactive ||= demo.interactive === true
+    if (interactive && (!demo.url || !/^https?:\/\//i.test(demo.url)))
+      throw Error("Interactive login requires an HTTP or HTTPS web demo")
     if (demo.terminal) {
       validateTerminal(demo.terminal)
       if (typeof Bun.Terminal !== "function") throw Error("Terminal demos require Bun 1.4.5 or later")
@@ -128,13 +132,45 @@ async function record(input: string, output?: string) {
     }
     const { chromium } = require(pw)
     browser = await chromium.launch({ executablePath: chrome, args: ["--disable-gpu"] })
-    const size = { width: 1280, height: 720 }
+    const size = { width: 1440, height: 1080 }
+    // Sign-in happens before a video context or illustration hooks exist.
+    let start = demo.url
+    let storageState, sessionOrigin, tabStorage
+    if (interactive) {
+      const login = await browser.newContext({ viewport: size })
+      try {
+        const tab = await login.newPage()
+        await tab.goto(start, { waitUntil: "domcontentloaded" })
+        await interactiveLogin(tab)
+        await tab.waitForLoadState("domcontentloaded")
+        start = tab.url()
+        const location = new URL(start)
+        if (!["https:", "http:"].includes(location.protocol)) throw Error("Resume from a web page")
+        sessionOrigin = location.origin
+        tabStorage = await tab.evaluate(() => Object.entries(sessionStorage))
+        storageState = await login.storageState({ indexedDB: true })
+      } finally {
+        await login.close()
+      }
+    }
     context = await browser.newContext({
+      storageState,
       viewport: size,
       recordVideo: videoEnabled ? { dir: work, size } : undefined,
     })
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
+    if (interactive) {
+      // Seed this tab only once, before the application reads its storage.
+      const init = await page.addInitScript(
+        ({ origin, entries }) => {
+          if (window === window.top && location.origin === origin)
+            for (const [key, value] of entries) sessionStorage.setItem(key, value)
+        },
+        { origin: sessionOrigin, entries: tabStorage },
+      )
+      page.once("domcontentloaded", () => init?.dispose?.().catch(() => {}))
+    }
     const helpers = await controls(page)
     if (demo.openapi) {
       site = scalarSite(demo.openapi, new Uint8Array(await asset(scalarFile).arrayBuffer()))
@@ -148,7 +184,7 @@ async function record(input: string, output?: string) {
         await asset(termJs).text(),
         await asset(termCss).text(),
       )
-    else await page.goto(site?.url.href ?? demo.url, { waitUntil: "domcontentloaded" })
+    else await page.goto(site?.url.href ?? start, { waitUntil: "domcontentloaded" })
     if (site) await page.locator("#app h1").first().waitFor()
     if (videoEnabled) await helpers.wait(800)
     const driver = playwrightDriver(page, helpers)
@@ -221,7 +257,9 @@ const destinations = new Map([
 ])
 
 const usage = `DemoScript — record a browser or Scalar API walkthrough
-  demoscript my-demo.ts [output.webm]
+  demoscript [--interactive] my-demo.ts [output.webm]
+  demoscript --version
+  demoscript self-update [--check]
   demoscript install-skill TOOL [--project] [--dry-run] [--force]
   demoscript install-skill --dir PATH [--dry-run] [--force]
   demoscript help | -h | --help
@@ -276,16 +314,20 @@ function installSkill(args: string[]) {
 }
 
 const args = Bun.argv.slice(2)
+const interactive = args[0] === "--interactive"
+if (interactive) args.shift()
 const [input, output] = args
 try {
-  if (input === "--compile" && !bundled) await compile()
+  if (input === "--version" || input === "-v") console.log(VERSION)
+  else if (input === "self-update") await selfUpdate(args.slice(1))
+  else if (input === "--compile" && !bundled) await compile()
   else if (["help", "--help", "-h"].includes(input))
     console.log(usage + "\n\n" + skill.replace(/^---[\s\S]*?\n---\s*/, ""))
   else if (input === "install-skill") {
     if (["--help", "-h"].includes(output)) console.log(usage)
     else installSkill(args.slice(1))
   } else if (!input || input.startsWith("-") || args.length > 2) throw Error(usage)
-  else await record(input, output)
+  else await record(input, output, interactive)
 } catch (error) {
   console.error(error)
   process.exit(1)
@@ -653,7 +695,7 @@ export interface DemoContext {
   scalar: { request(operation?: string): Promise<void>; send(): Promise<void> }
 }
 export type Demo = { video?: boolean; dispose?(): void | Promise<void> } & (
-  | (({ url: string; openapi?: never } | { openapi: object; url?: never }) & {
+  | (({ url: string; interactive?: boolean; openapi?: never } | { openapi: object; url?: never }) & {
       terminal?: never
       run(context: DemoContext): Promise<void>
     })
@@ -1079,5 +1121,201 @@ async function openTerminal(
       await input
       await screen.dispose()
     },
+  }
+}
+
+// Playwright is loaded dynamically from disk in the standalone recorder.
+async function interactiveLogin(page: any): Promise<void> {
+  const path = "/" + crypto.randomUUID() + "/"
+  const viewer = `<!doctype html><html lang="en"><meta charset="utf-8"><title>DemoScript · Sign in</title>
+  <style>
+    body{margin:0;background:#161922;color:#fff;font:16px system-ui}
+    header{display:flex;align-items:center;gap:1.5rem;padding:12px 3vw}
+    output{color:#c7d1e6;overflow-wrap:anywhere}
+    button{margin-left:auto;padding:8px 20px;border:0;border-radius:6px;background:#8ae5bc;font:inherit}
+    img{display:block;margin:auto;max-width:100%;max-height:calc(100vh - 76px)}
+  </style>
+  <header><strong>Recording paused</strong><output>Sign in, then select Resume.</output>
+    <button data-testid="resume" disabled>Resume</button></header>
+  <img tabindex="0" draggable="false" data-testid="screen" alt="Sign in here. Press Escape to focus Resume.">
+  <script>
+    const image = document.querySelector("img"), resume = document.querySelector("button")
+    const statusLine = document.querySelector("output")
+    let queue = Promise.resolve(), finished = false
+    function finish(message) {
+      finished = true
+      URL.revokeObjectURL(image.src)
+      document.body.textContent = message
+    }
+    async function frame() {
+      try {
+        const response = await fetch("frame")
+        if (!response.ok) throw Error()
+        const data = await response.blob()
+        if (finished) return
+        URL.revokeObjectURL(image.src)
+        image.src = URL.createObjectURL(data)
+        statusLine.textContent = "Sign in at " + response.headers.get("X-Site") + ", then select Resume."
+        resume.disabled = false
+        setTimeout(frame, 180)
+      } catch { if (!finished) finish("Viewer disconnected. Refresh to reconnect.") }
+    }
+    function send(event) {
+      queue = queue.then(async () => {
+        const response = await fetch("input", {method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify(event)})
+        if (!response.ok) throw Error()
+        if (event.type === "resume") finish("Resumed. You can close this tab.")
+      }).catch(() => finish("Input failed. Refresh to reconnect."))
+    }
+    const point = e => ({x:e.offsetX * image.naturalWidth / image.width, y:e.offsetY * image.naturalHeight / image.height})
+    image.onclick = e => { image.focus(); send({type:"click", ...point(e)}) }
+    image.onwheel = e => { e.preventDefault(); send({type:"wheel", ...point(e), dx:e.deltaX, dy:e.deltaY}) }
+    image.onpaste = e => { e.preventDefault(); send({type:"text", value:e.clipboardData.getData("text/plain")}) }
+    image.onkeydown = e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") return
+      e.preventDefault()
+      if (e.key === "Escape") return resume.focus()
+      if (e.metaKey || e.ctrlKey) {
+        if (e.key.toLowerCase() === "a") send({type:"key", value:"ControlOrMeta+a"})
+      } else if (e.key.length === 1) send({type:"text", value:e.key})
+      else if (["Tab","Enter","Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(e.key))
+        send({type:"key", value:e.shiftKey && e.key === "Tab" ? "Shift+Tab" : e.key})
+    }
+    resume.onclick = () => { finished = true; resume.disabled = true; send({type:"resume"}) }
+    image.focus()
+    frame()
+  </script></html>`
+  const done = Promise.withResolvers<void>()
+  const closed = () => done.reject(Error("Login page closed before Resume"))
+  page.once("close", closed)
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    maxRequestBodySize: 65536,
+    async fetch(request, host) {
+      const route = new URL(request.url).pathname
+      if (request.headers.get("host") !== host.url.host || !route.startsWith(path))
+        return new Response(null, { status: 404 })
+      const headers = {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "same-origin",
+        "Content-Security-Policy":
+          "default-src 'none'; frame-ancestors 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'",
+      }
+      try {
+        if (request.method === "GET" && route === path)
+          return new Response(viewer, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } })
+        if (request.method === "GET" && route === path + "frame")
+          return new Response(await page.screenshot({ type: "jpeg", quality: 80 }), {
+            headers: { ...headers, "Content-Type": "image/jpeg", "X-Site": new URL(page.url()).origin },
+          })
+        if (request.method !== "POST" || route !== path + "input") return new Response(null, { status: 404 })
+        if (request.headers.get("origin") !== host.url.origin) return new Response(null, { status: 403 })
+        const { type, value, x, y, dx, dy } = await request.json()
+        if (type === "resume") done.resolve()
+        else if (type === "text" && typeof value === "string") await page.keyboard.insertText(value)
+        else if (type === "key" && typeof value === "string") await page.keyboard.press(value)
+        else if (type === "click" && [x, y].every(Number.isFinite)) await page.mouse.click(x, y)
+        else if (type === "wheel" && [x, y, dx, dy].every(Number.isFinite)) {
+          await page.mouse.move(x, y)
+          await page.mouse.wheel(dx, dy)
+        } else return new Response(null, { status: 400 })
+        return new Response(null, { status: 204 })
+      } catch {
+        // Playwright diagnostics can include sensitive input.
+        return new Response(null, { status: 400 })
+      }
+    },
+  })
+  try {
+    console.log("Open this private link to sign in, then select Resume:", server.url.origin + path)
+    await done.promise
+  } finally {
+    page.off("close", closed)
+    await server.stop()
+  }
+}
+
+async function selfUpdate(args: string[]): Promise<void> {
+  const local = args.length === 3 && args[0] === "--from-dir" && !!args[1] && args[2] === "--reinstall"
+  const checking = args.length === 1 && args[0] === "--check"
+  if (!local && !checking && args.length)
+    throw Error("Usage: demoscript self-update [--check | --from-dir PATH --reinstall]")
+  if (!bundled)
+    throw Error(
+      "Self-update requires the standalone executable. Update the source with your package manager.",
+    )
+
+  const windows = process.platform === "win32"
+  const platform = (windows ? "windows" : process.platform) + "-" + process.arch
+  if (!["linux-x64", "windows-x64", "darwin-x64", "darwin-arm64"].includes(platform))
+    throw Error("No release for " + platform)
+  const name = "demoscript-" + platform + (windows ? ".exe" : "")
+  const project = "flying-dice/demoscript"
+  const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+  async function download(url: string) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(300000) })
+    if (!response.ok) throw Error(`Cannot download ${url} (HTTP ${response.status})`)
+    return response
+  }
+  function validateVersion(value: string) {
+    if (!stable.test(value)) throw Error("Expected a stable release version")
+    if (Bun.semver.order(value, VERSION) < 0) throw Error(`Refusing to downgrade from ${VERSION} to ${value}`)
+  }
+
+  let latest: string | undefined
+  if (!local) {
+    const metadata: unknown = await (
+      await download(`https://api.github.com/repos/${project}/releases/latest`)
+    ).json()
+    if (
+      !metadata ||
+      typeof metadata !== "object" ||
+      !("tag_name" in metadata) ||
+      typeof metadata.tag_name !== "string" ||
+      !metadata.tag_name.startsWith("v")
+    )
+      throw Error("Expected a GitHub release tagged vMAJOR.MINOR.PATCH")
+    latest = metadata.tag_name.slice(1)
+    validateVersion(latest)
+    console.log(`Installed ${VERSION}, latest stable ${latest}`)
+    if (checking || latest === VERSION) return
+  }
+
+  const url = `https://github.com/${project}/releases/download/v${latest}/${name}`
+  const checksum = local ? Bun.file(join(args[1], name + ".sha256")) : await download(url + ".sha256")
+  const expected = (await checksum.text()).trim().split(/\s+/)[0].toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(expected)) throw Error("Invalid SHA-256 checksum for " + name)
+
+  const { realpathSync, renameSync } = await import("node:fs")
+  const installed = realpathSync(process.execPath)
+  const stage = mkdtempSync(join(dirname(installed), ".demoscript-update-"))
+  const candidate = join(stage, name)
+  try {
+    if (local) copyFileSync(join(args[1], name), candidate)
+    else await Bun.write(candidate, await download(url))
+    const hash = new Bun.CryptoHasher("sha256")
+    for await (const chunk of Bun.file(candidate).stream()) hash.update(chunk)
+    if (hash.digest("hex") !== expected) throw Error("SHA-256 checksum mismatch for " + name)
+    if (!windows) chmodSync(candidate, 0o755)
+    const probe = Bun.spawnSync([candidate, "--version"], { timeout: 30000 })
+    if (!probe.success) throw Error("Verified release failed to start")
+    const version = probe.stdout.toString().trim()
+    validateVersion(version)
+    if (latest && version !== latest) throw Error("Executable version does not match release " + latest)
+
+    // Windows locks the running image. Keep one previous version and restore it if promotion fails.
+    const backup = installed + ".previous"
+    if (windows) renameSync(installed, backup)
+    try {
+      renameSync(candidate, installed)
+    } catch (error) {
+      if (windows) renameSync(backup, installed)
+      throw error
+    }
+    console.log("Installed demoscript " + version)
+  } finally {
+    rmSync(stage, { recursive: true, force: true })
   }
 }

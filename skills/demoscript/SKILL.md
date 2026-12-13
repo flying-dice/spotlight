@@ -98,3 +98,9 @@ export default {
 Use an executable and arguments in terminal.command. Optional cwd and env configure the child. Select an actual shell if the demo uses shell syntax. terminal.type(text) enters input, terminal.press("Enter") sends a key, and terminal.run(text) does both. Wait for distinctive output with terminal.waitFor(stringOrRegex, timeoutMs). Match a line of output, since the echoed command can contain the same text. terminal.text() reads the visible screen. terminal.rows(first,last) returns a rectangle for 1-based inclusive rows 1–22. Start the CLI itself with terminal.command to record a full-screen interactive program.
 
 Use Bun 1.4.5 or newer or a current standalone build. Commands run locally with the agent's permissions and inherited environment. Use a clean working directory. Never enter credentials or display secret environment values. No audio is recorded.
+
+## Interactive login
+
+The default viewport and WebM are 1440 × 1080 (4:3). For an HTTP or HTTPS web demo use `demoscript --interactive my-demo.ts` or set `interactive: true` beside url. Keep the printed loopback link private. Let the user open it on the same machine, verify the displayed origin and sign in. Wait until the destination is visible before selecting Resume. Do not ask for passwords, record the login viewer or automate real credentials.
+
+The viewer stops on Resume. Recording starts in a fresh tab at the final URL with cookies, local storage, IndexedDB and the current origin's session storage transferred in memory. The page reloads. Unsaved forms, popup authentication and device passkeys are not supported. Check that the resumed screen contains no private information.

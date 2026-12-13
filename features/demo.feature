@@ -73,3 +73,19 @@ Feature: Record a demonstration from a script
   Scenario: Build a standalone recorder on each native host
     When I build the CLI and run the same native acceptance tests without downloading browser assets at runtime
     Then web, API and terminal videos, focus and screenshots work on that host
+
+  @AC16
+  Scenario: Default video and PNG dimensions
+    When a demo runs with the default viewport
+    Then the PNG and the WebM track header are 1440 by 1080
+
+  @AC17
+  Scenario: Sign in before recording
+    Given an interactive user on the local host
+    When the user signs in and explicitly resumes
+    Then the recorded context has the session and excludes login frames
+
+  @AC19
+  Scenario: Publishing requires all installer checks
+    Given a release tag with any failed or skipped platform or installer test
+    Then the release remains a draft
