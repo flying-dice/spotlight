@@ -27,6 +27,12 @@ try {
             throw "Expected checksum failure via $command. Got $output"
         }
         if ((Get-FileHash -LiteralPath $exe).Hash -ne $before) { throw "Replaced existing copy via $command" }
+        # Verify the preserved installation still runs. This also lets the Actions
+        # PowerShell wrapper observe its exit code after the expected rejection.
+        $preserved = & $exe --version
+        if ($LASTEXITCODE -ne 0 -or "$preserved" -ne $expected) {
+            throw "Preserved executable failed after checksum rejection via $command"
+        }
     }
 } finally {
     Remove-Item -LiteralPath $work.FullName -Recurse -Force
