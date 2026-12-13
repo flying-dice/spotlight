@@ -290,12 +290,13 @@ const destinations = new Map([
 
 const usage = `${accent("Spotlight", amber)} — ${accent("Web, API and terminal demos", cyan)}
   ${accent("spotlight", cyan)} [--interactive] my-demo.ts [output.webm]
-  Set viewport: { width, height, deviceScaleFactor, mobile } beside url for phone sizes.
   spotlight --version
   spotlight self-update [--check]
   spotlight install-skill TOOL [--project] [--dry-run] [--force]
   spotlight install-skill --dir PATH [--dry-run] [--force]
   spotlight help | -h | --help
+
+Set viewport: { width, height, deviceScaleFactor, mobile } beside url for phone sizes.
 
 Tool        User (default)         Project (--project)
 codex       ~/.agents/skills       .agents/skills
@@ -445,7 +446,7 @@ async function controls(page: any, touch = false) {
       throw TypeError('Caption placement must be "top" or "bottom"')
     await cue("caption", text, placement)
   }
-  // Touch has no hovering pointer: bring the target into view and remember where the finger lands.
+  // Scroll the target into view and return its midpoint in viewport coordinates.
   async function center(target: Target) {
     const element = locate(target)
     await element.scrollIntoViewIfNeeded()
@@ -455,6 +456,7 @@ async function controls(page: any, touch = false) {
   }
   async function move(target: Target) {
     if (!touch) return glide(target)
+    // Touch has no hovering pointer. Remember where the finger lands.
     const point = await center(target)
     x = point.x
     y = point.y
@@ -508,6 +510,8 @@ async function controls(page: any, touch = false) {
     await wait(420)
   }
   async function scroll(dy: number) {
+    // A tap leaves the mouse at its initial position. Aim the wheel at the last touch.
+    if (touch) await page.mouse.move(x, y)
     for (let i = 0; i < 16; i++) {
       await page.mouse.wheel(0, dy / 16)
       await wait(14)
@@ -1222,7 +1226,8 @@ export interface DemoApi {
 /** Browser size in CSS pixels. mobile enables phone emulation: the viewport meta tag, touch input and taps. */
 export type Viewport = { width: number; height: number; deviceScaleFactor?: number; mobile?: boolean }
 
-// Runs before module-level constants below the CLI entry point are initialized.
+// record() calls this during top-level await. Use local values and hoisted functions here
+// because later module constants are still uninitialized.
 function validateViewport(value: unknown): Required<Viewport> {
   if (value === undefined) return { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false }
   if (!apiObject(value)) throw TypeError("viewport must be an object with width and height")

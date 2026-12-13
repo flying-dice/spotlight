@@ -747,3 +747,31 @@ test("README quickstart records a video and a screenshot", async () => {
   expect(new DataView(header).getUint32(16)).toBe(1440)
   expect(new DataView(header).getUint32(20)).toBe(1080)
 }, 60000)
+
+test("phone scroll follows a tap into a nested panel", async () => {
+  const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>
+      body{margin:0;overflow:hidden}
+      main{margin:140px 24px;height:260px;overflow:auto}
+      button{height:80px;width:100%}
+      section{height:1100px}
+    </style>
+    <header>Fixed header</header>
+    <main onscroll="if(this.scrollTop>100) document.querySelector('output').textContent='Scrolled'">
+      <button>Choose</button><section></section>
+    </main><output>Ready</output>`
+  await Bun.write(join(scratch, "scroll.ts"), `
+    export default {
+      url: ${JSON.stringify("data:text/html," + encodeURIComponent(html))},
+      viewport: ${JSON.stringify(phone)}, video: false,
+      async run({ page }) {
+        await page.getByRole("button").click()
+        await page.scroll(400)
+        await page.getByText("Scrolled").waitFor({ timeout: 2000 })
+      },
+    }
+  `)
+  const result = await run("scroll.ts")
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+}, 30000)

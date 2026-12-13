@@ -4,7 +4,7 @@ import semanticRelease, { getLogger, resolveEnvCi } from "@semantic-release/core
 import { analyzeCommits } from "@semantic-release/commit-analyzer"
 import * as git from "@semantic-release/git"
 
-function replace(file, pattern, replacement) {
+function rewriteMarker(file, pattern, replacement) {
   const source = readFileSync(file, "utf8")
   if (!pattern.test(source)) throw Error("Missing release marker in " + file)
   writeFileSync(file, source.replace(pattern, replacement))
@@ -13,10 +13,10 @@ function replace(file, pattern, replacement) {
 function prepare(_, { nextRelease: { version } }) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Expected a stable version")
   const digest = createHash("sha256").update(readFileSync("install.ps1")).digest("hex").toUpperCase()
-  replace("package.json", /"version": "[^"]+"/, `"version": "${version}"`)
-  replace("spotlight.ts", /^const VERSION = ".*"$/m, `const VERSION = "${version}"`)
-  replace("install.cmd", /download\/v[\d.]+\/install.ps1/, `download/v${version}/install.ps1`)
-  replace("install.cmd", /set "digest=[\da-f]+"/i, `set "digest=${digest}"`)
+  rewriteMarker("package.json", /"version": "[^"]+"/, `"version": "${version}"`)
+  rewriteMarker("spotlight.ts", /^const VERSION = ".*"$/m, `const VERSION = "${version}"`)
+  rewriteMarker("install.cmd", /download\/v[\d.]+\/install.ps1/, `download/v${version}/install.ps1`)
+  rewriteMarker("install.cmd", /set "digest=[\da-f]+"/i, `set "digest=${digest}"`)
 }
 
 const { stdout, stderr, env } = process

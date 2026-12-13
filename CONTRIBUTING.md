@@ -80,6 +80,6 @@ Maintainers merge into GitLab main. Use Conventional Commits. A `feat:` commit r
 
 On protected main pushes the serialized GitLab release job uses the project job token to commit the package, CLI and installer versions and tag the result. It fast-forwards GitHub main and pushes the matching tag atomically. GitHub Actions verifies all four native builds, installers, updater and checksums before publishing. Retry the GitLab job if the mirror push failed. If the tag arrived but a native check failed, rerun the failed GitHub Actions jobs for that tag.
 
-For maintainers, allow this project's CI job token to push to the repository. Set GITHUB_DEPLOY_KEY_B64 as a protected file variable scoped to github-release containing the base64-encoded private key for a write deploy key on the GitHub mirror. The SSH host key is pinned in .gitlab/release/known_hosts. Merge request pipelines exercise versioning on a temporary repository without release credentials.
+For maintainers, allow this project's CI job token to push to the repository. Set `GITHUB_DEPLOY_KEY_B64` as a protected file variable scoped to `github-release` containing the base64-encoded private key for a write deploy key on the GitHub mirror. The SSH host key is pinned in [`.gitlab/release/known_hosts`](.gitlab/release/known_hosts). Merge request pipelines exercise versioning on a temporary repository without release credentials.
 
 Spotlight uses the [MIT License](LICENSE). Only contribute code and media you have permission to share.
