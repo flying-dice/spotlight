@@ -33,6 +33,7 @@ for (const name of ["web", "api", "books"]) {
       expect(result.status).toBe(0)
       const file = Bun.file(path)
       expect(file.size).toBeGreaterThan(10000)
+      if (name === "books") expect(await Bun.file(join(scratch, "books.png")).size).toBeGreaterThan(1000)
       expect(await file.slice(0, 4).bytes()).toEqual(new Uint8Array([26, 69, 223, 163]))
     },
     60000,
@@ -64,7 +65,8 @@ test("offline help and safe skill installation", async () => {
   const invoke = (...args: string[]) =>
     Bun.spawnSync([cli, ...args], { cwd: scratch, env: { ...process.env, HOME: scratch } })
   const help = invoke("--help").stdout.toString()
-  for (const term of ["install-skill", "caption", "openapi", "request /oranges"]) expect(help).toContain(term)
+  for (const term of ["install-skill", "caption", "openapi", "scalar.request", "screenshot", "getByRole"])
+    expect(help).toContain(term)
   const expected = await Bun.file(join(import.meta.dir, "skills/demoscript/SKILL.md")).text()
   for (const [tool, dir] of [
     ["codex", ".agents"],
@@ -95,4 +97,49 @@ test("offline help and safe skill installation", async () => {
   fs.unlinkSync(path)
   fs.symlinkSync(join(scratch, "custom/demoscript/SKILL.md"), path)
   expect(invoke(...args, "--force").exitCode).not.toBe(0)
+}, 30000)
+test("DOM callback captures full pages, viewport and elements", async () => {
+  await Bun.write(
+    join(scratch, "dom.ts"),
+    `export default {
+    url:"data:text/html,"+encodeURIComponent('<form><input aria-label="Fruit" value="old"><button type="button">Save</button></form><div style="height:1400px"></div>'),
+    async run({page,capture}){
+      const form=page.locator("form")
+      const field=form.getByLabel("Fruit")
+      await field.fill("Pear")
+      if(await field.inputValue()!=="Pear")throw Error("wrong input")
+      await form.getByRole("button",{name:"Save"}).click()
+      await capture.caption("Saved")
+      const data=await page.screenshot({path:"shots/view.png"})
+      const marked=await page.screenshot({overlays:true}); if(Buffer.from(data).equals(marked))throw Error("overlay absent"); if(data.length<100)throw Error("missing bytes")
+      await capture.screenshot("full.png",{fullPage:true})
+      await field.screenshot({path:"field.png"})
+      try{await field.screenshot({path:"shots/view.png"})}catch(e){if(e.code==="EEXIST")return;throw e}
+      throw Error("overwrote screenshot")
+    }
+  }`,
+  )
+  const result = await run("dom.ts", "recordings/dom.webm")
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+  expect(existsSync(join(scratch, "recordings/dom.webm"))).toBe(true)
+  const dimensions = async (name: string) => {
+    const data = Buffer.from(await Bun.file(join(scratch, "recordings", name + ".png")).arrayBuffer())
+    expect(data.readUInt32BE(0)).toBe(0x89504e47)
+    return [data.readUInt32BE(16), data.readUInt32BE(20)]
+  }
+  expect(await dimensions("shots/view")).toEqual([1280, 720])
+  expect((await dimensions("full"))[1]).toBeGreaterThan(720)
+  expect((await dimensions("field"))[0]).toBeLessThan(1280)
+}, 60000)
+test("screenshot only and ambiguous input", async () => {
+  await Bun.write(
+    join(scratch, "still.ts"),
+    `export default {url:"about:blank",video:false,async run({capture}){await capture.screenshot("still.png")}}`,
+  )
+  expect((await run("still.ts")).status).toBe(0)
+  expect(existsSync(join(scratch, "still.png"))).toBe(true)
+  expect(existsSync(join(scratch, "still.webm"))).toBe(false)
+  await Bun.write(join(scratch, "both.ts"), `export default {url:"about:blank",steps:"wait 1",run(){}}`)
+  expect((await run("both.ts")).status).not.toBe(0)
 }, 30000)

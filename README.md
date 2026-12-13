@@ -17,17 +17,27 @@ Save this as **my-demo.ts** for a first run with no external website.
 ```ts
 export default {
   url: "data:text/html,<h1>Shopping list</h1><input placeholder='Add an item'>",
-  steps: `
-    caption Add an item to the list
-    click role=textbox
-    type Oranges
-    press Tab
-    caption The item is ready
-  `
+  async run({ page, capture }) {
+    await capture.caption("Add an item to the list")
+    const item = page.getByRole("textbox")
+    await item.fill("Oranges")
+    await item.press("Tab")
+    if (await item.inputValue() !== "Oranges") throw Error("Missing item")
+    await capture.screenshot("list.png")
+    await item.screenshot({ path: "item.png" })
+  }
 }
 ```
 
-See [the agent skill](skills/demoscript/SKILL.md) for the command reference and target syntax. Scripts export data for the interpreter and can optionally use dispose() to close a test fixture. The driver translates targets and actions to Playwright. A future driver can implement the same interface.
+## Capture controls
+
+Use `page` for scoped DOM locators, input, navigation and inspection. Use `capture` for captions, delays and PNGs. Screenshots omit the input overlays by default. Pass `{ overlays: true }` to include them, or `{ fullPage: true }` for the entire document. Set `video: false` beside `run` to skip video. Paths resolve beside the WebM. The output directory is created automatically.
+
+The [web example](examples/web.ts) captures a result element. The [bookshop example](examples/books.ts) uses `scalar.request("/books")`, `scalar.send()` and DOM queries to verify a live response. The [market example](examples/api.ts) retains the legacy steps syntax. Choose either `run` or `steps`. The bundled help lists the supported methods.
+
+For editor completion with a locally installed package, use `import type { Demo } from "demoscript"` and end the exported object with `satisfies Demo`. No runtime import is needed.
+
+See [the agent skill](skills/demoscript/SKILL.md) for the command reference and target syntax. Scripts export data for the interpreter and can optionally use dispose() to close a test fixture. The driver translates locator queries and actions to Playwright. A future driver can implement the same interface.
 
 ## Bundled help and skill installer
 
@@ -72,4 +82,4 @@ DEMOSCRIPT="$PWD/dist/demoscript" bun test
 
 The Linux binary bundles Bun and the runtime assets. It unpacks into a private temporary directory on each run. That filesystem must allow execution. No package installation or browser download is needed on the destination machine. Third-party components retain their respective licenses. Check their redistribution terms before sharing a compiled build.
 
-Only run trusted TypeScript and trusted sites. Scripts execute locally with your account's permissions. The browser is automated in headless mode. Use isolated test data and review the recording before sharing it. Page contents, including field values and API responses, remain visible. Browser chrome, other tabs, audio and OS dialogs are outside the recording. A page navigation clears captions. Use the DSL for all illustrated actions.
+Only run trusted TypeScript and trusted sites. Scripts execute locally with your account's permissions. The browser is automated in headless mode. Use isolated test data and review the recording before sharing it. Page contents, including field values and API responses, remain visible. Browser chrome, other tabs, audio and OS dialogs are outside the recording. A page navigation clears captions. Use the provided page and locator methods for illustrated actions.

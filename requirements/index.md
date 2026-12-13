@@ -1,6 +1,6 @@
 # demo-script
 
-Verified on Ubuntu WSL x64 with Bun 1.3.1. Both source and compiled binary passed the original seven tests before AC8 and AC9. The additional help and install test passed on both builds (33 assertions). A WSL filesystem error interrupted the full rerun. Claude authored the bookshop demo through WSL interop. See [acceptance checks](../features/demo.feature). The agent supplies a reachable demo target and safe sample data. Initial distribution targets Linux x64 including WSL.
+Verified on Ubuntu WSL x64 with Bun 1.3.1. Source and compiled binary each passed all 10 tests and 72 assertions, including both script formats, Scalar requests and PNG captures. See [acceptance checks](../features/demo.feature).
 
 ## Record a demonstration · Must have
 
@@ -26,3 +26,9 @@ The steps DSL keeps browser actions portable across engines. Playwright handles 
 
 8. Offline help explains recording, DSL syntax, Scalar and skill installation from both source and standalone builds.
 9. Install the bundled skill for Claude Code, Codex, Gemini CLI or Copilot at user or project scope, or into an explicit skills directory. Preview paths without writing. Reinstalling identical content succeeds. Preserve modified files unless explicitly forced. Never follow an existing destination file symlink.
+
+## Author a demo in TypeScript
+
+10. Prefer an async run({page, capture, scalar}) callback. Chain semantic and CSS locators, read DOM state, branch, wait and interact with visible input cues. Both web and API scripts use the same browser-independent surface. Criterion 7 remains supported for legacy scripts. Reject ambiguous scripts before launch.
+11. Capture viewport, full-page and element PNGs at chosen moments, optionally without recording a video. Return PNG bytes, resolve relative paths beside the output, preserve existing files and allow clean frames without input overlays.
+12. Provide examples, bundled help, skill guidance and public types for the API. Demonstrate a live Scalar response and preserve legacy recording.

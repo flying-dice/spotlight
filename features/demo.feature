@@ -53,3 +53,19 @@ Feature: Record a demonstration from a script
     When I preview and install the skill for a selected tool and scope
     Then only the chosen location receives the bundled SKILL.md
     And a second install preserves edits unless I request replacement
+
+  @AC10 @AC11
+  Scenario: Author a walkthrough with scoped locators
+    When I fill and submit a field inside a form and inspect the result
+    Then the demo writes a WebM and distinct viewport, full-page and element PNGs
+    And a duplicate screenshot path preserves the first image
+
+  @AC11
+  Scenario: Take only a screenshot
+    When I disable video and capture a page
+    Then the PNG is saved and no WebM is created
+
+  @AC12
+  Scenario: Illustrate an API response
+    When the callback opens a Scalar operation and sends a request
+    Then it can locate and capture the returned value

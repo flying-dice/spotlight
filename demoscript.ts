@@ -46,14 +46,19 @@ async function record(input: string, output?: string) {
   const script = resolve(input)
   const destination = resolve(output ?? basename(input).replace(/\.ts$/, "") + ".webm")
   if (!existsSync(script)) throw Error("Missing demo script " + script)
-  if (existsSync(destination)) throw Error("Output already exists: " + destination)
+
   const work = mkdtempSync(join(tmpdir(), "demoscript-"))
   let browser, site, demo, verifyApi
   try {
     demo = (await import(script)).default
     if (!demo || !!demo.url === !!demo.openapi)
-      throw Error("Export a default object with one target (url or openapi) and steps")
-    const play = parse(demo.steps, !!demo.openapi)
+      throw Error("Export a default object with one target (url or openapi) and async run({page, capture})")
+    if (demo.run !== undefined && (typeof demo.run !== "function" || demo.steps !== undefined))
+      throw Error("Supply either async run or legacy steps")
+    const play = demo.run === undefined ? parse(demo.steps, !!demo.openapi) : undefined
+    const videoEnabled = demo.video !== false
+    if (videoEnabled && existsSync(destination)) throw Error("Output already exists: " + destination)
+    if (videoEnabled) mkdirSync(dirname(destination), { recursive: true })
     const modules = embedded[browserFile]
       ? work
       : dirname(dirname(require.resolve("playwright-core/package.json", { paths: [root] })))
@@ -77,7 +82,10 @@ async function record(input: string, output?: string) {
     const { chromium } = require(pw)
     browser = await chromium.launch({ executablePath: chrome, args: ["--disable-gpu"] })
     const size = { width: 1280, height: 720 }
-    const context = await browser.newContext({ viewport: size, recordVideo: { dir: work, size } })
+    const context = await browser.newContext({
+      viewport: size,
+      recordVideo: videoEnabled ? { dir: work, size } : undefined,
+    })
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
     const helpers = await controls(page)
@@ -87,12 +95,15 @@ async function record(input: string, output?: string) {
     }
     await page.goto(site?.url.href ?? demo.url, { waitUntil: "domcontentloaded" })
     if (site) await page.locator("#app h1").first().waitFor()
-    await helpers.wait(800)
-    await play(playwrightDriver(page, helpers))
-    await helpers.wait(1500)
+    if (videoEnabled) await helpers.wait(800)
+    const driver = playwrightDriver(page, helpers)
+    if (play) await play(driver)
+    else await demo.run(domAdapter(page, helpers, driver, destination, !!demo.openapi))
+    if (videoEnabled) await helpers.wait(1500)
     verifyApi?.()
     const video = page.video()
     await context.close()
+    if (!videoEnabled) return
     const path = await video.path()
     if (!(await Bun.file(path).size)) throw Error("Empty recording")
     copyFileSync(path, destination, constants.COPYFILE_EXCL)
@@ -203,9 +214,10 @@ async function controls(page: any) {
     if (window !== top) return
     const host = document.createElement('div')
     host.setAttribute('aria-hidden', 'true')
+    host.setAttribute('data-demoscript-overlay','')
     host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important'
     host.popover = 'manual'
-    host.style.cssText += ';margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;background:transparent!important;border:none!important'
+    host.style.cssText += ';visibility:var(--demoscript-visibility,visible)!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;background:transparent!important;border:none!important'
     const root = host.attachShadow({mode:'closed'})
     root.innerHTML = '<style>' +
       'div{position:absolute;bottom:5%;font:600 19px/1.35 system-ui;color:white;background:#11182cf5;border:1px solid #ffffff40;border-radius:14px;padding:11px 19px;box-shadow:0 5px 22px #0003;overflow-wrap:anywhere}' +
@@ -491,5 +503,178 @@ function playwrightDriver(page: any, helpers: Awaited<ReturnType<typeof controls
       await helpers.wait(750)
     },
     send: () => helpers.click(page.getByRole("button", { name: /send request/i }).last()),
+  }
+}
+
+// The script sees this interface only. Browser handles stay inside the adapter.
+export type ScreenshotOptions = { path?: string; fullPage?: boolean; overlays?: boolean }
+type TextMatch = string | RegExp
+type MatchOptions = { exact?: boolean }
+interface Queries {
+  locator(css: string): DemoLocator
+  getByRole(role: string, options?: MatchOptions & { name?: TextMatch }): DemoLocator
+  getByText(text: TextMatch, options?: MatchOptions): DemoLocator
+  getByLabel(text: TextMatch, options?: MatchOptions): DemoLocator
+  getByPlaceholder(text: TextMatch, options?: MatchOptions): DemoLocator
+  getByTestId(id: TextMatch): DemoLocator
+  screenshot(options?: ScreenshotOptions | string): Promise<Uint8Array>
+}
+export interface DemoLocator extends Queries {
+  first(): DemoLocator
+  last(): DemoLocator
+  nth(index: number): DemoLocator
+  filter(options: { hasText: TextMatch }): DemoLocator
+  count(): Promise<number>
+  isVisible(): Promise<boolean>
+  textContent(): Promise<string | null>
+  innerText(): Promise<string>
+  inputValue(): Promise<string>
+  getAttribute(name: string): Promise<string | null>
+  waitFor(options?: {
+    state?: "attached" | "detached" | "visible" | "hidden"
+    timeout?: number
+  }): Promise<void>
+  hover(): Promise<void>
+  click(): Promise<void>
+  fill(value: string): Promise<void>
+  type(text: string): Promise<void>
+  press(key: string): Promise<void>
+  dragTo(target: DemoLocator): Promise<void>
+  scrollIntoViewIfNeeded(): Promise<void>
+}
+export interface DemoPage extends Queries {
+  goto(url: string): Promise<void>
+  url(): string
+  title(): Promise<string>
+  waitForTimeout(ms: number): Promise<void>
+  waitForURL(url: TextMatch, options?: { timeout?: number }): Promise<void>
+  keyboard: { type(text: string): Promise<void>; press(key: string): Promise<void> }
+  scroll(dy: number): Promise<void>
+}
+export interface DemoContext {
+  page: DemoPage
+  capture: {
+    caption(text: string): Promise<void>
+    wait(ms: number): Promise<void>
+    screenshot(path: string, options?: Omit<ScreenshotOptions, "path">): Promise<Uint8Array>
+  }
+  scalar: { request(operation?: string): Promise<void>; send(): Promise<void> }
+}
+export type Demo = ({ url: string; openapi?: never } | { openapi: object; url?: never }) & {
+  video?: boolean
+  run(context: DemoContext): Promise<void>
+  dispose?(): void | Promise<void>
+}
+
+function domAdapter(
+  browserPage: any,
+  h: Awaited<ReturnType<typeof controls>>,
+  driver: Driver,
+  destination: string,
+  api: boolean,
+): DemoContext {
+  const handles = new WeakMap<DemoLocator, any>()
+  async function shot(target: any, options: ScreenshotOptions | string = {}) {
+    const {
+      path,
+      fullPage = false,
+      overlays = false,
+    } = typeof options === "string" ? { path: options } : options
+    if (fullPage && target !== browserPage) throw Error("fullPage requires a page screenshot")
+    if (path !== undefined && !/\.png$/i.test(path)) throw Error("Screenshot path must end in .png")
+    const out = path && resolve(dirname(destination), path)
+    if (out === destination) throw Error("Screenshot path conflicts with video")
+    const bytes = await target.screenshot({
+      type: "png",
+      fullPage,
+      style: overlays ? undefined : "[data-demoscript-overlay]{--demoscript-visibility:hidden!important}",
+    })
+    if (out) {
+      mkdirSync(dirname(out), { recursive: true })
+      writeFileSync(out, bytes, { flag: "wx" })
+      console.log(out)
+    }
+    return bytes
+  }
+  function queries(scope: any): Queries {
+    return {
+      locator: (css) => wrap(scope.locator("css=" + css)),
+      getByRole: (role, options) => wrap(scope.getByRole(role, options)),
+      getByText: (text, options) => wrap(scope.getByText(text, options)),
+      getByLabel: (label, options) => wrap(scope.getByLabel(label, options)),
+      getByPlaceholder: (text, options) => wrap(scope.getByPlaceholder(text, options)),
+      getByTestId: (id) => wrap(scope.getByTestId(id)),
+      screenshot: (options) => shot(scope, options),
+    }
+  }
+  function wrap(el: any): DemoLocator {
+    const locator: DemoLocator = {
+      ...queries(el),
+      first: () => wrap(el.first()),
+      last: () => wrap(el.last()),
+      nth: (n) => wrap(el.nth(n)),
+      filter: (options) => wrap(el.filter(options)),
+      count: () => el.count(),
+      isVisible: () => el.isVisible(),
+      innerText: () => el.innerText(),
+      textContent: () => el.textContent(),
+      inputValue: () => el.inputValue(),
+      getAttribute: (name) => el.getAttribute(name),
+      waitFor: (options) => el.waitFor(options),
+      scrollIntoViewIfNeeded: () => el.scrollIntoViewIfNeeded(),
+      hover: () => h.move(el),
+      click: () => h.click(el),
+      fill: async (value) => {
+        await h.click(el)
+        await el.fill("")
+        await h.type(value)
+      },
+      type: async (value) => {
+        await el.focus()
+        await h.type(value)
+      },
+      press: async (key) => {
+        await el.focus()
+        await h.press(key)
+      },
+      dragTo: async (target) => {
+        if (!handles.has(target)) throw Error("Drag target must belong to this page")
+        await h.drag(el, handles.get(target))
+      },
+    }
+    handles.set(locator, el)
+    return locator
+  }
+  function requireScalar() {
+    if (!api) throw Error("Scalar controls require an openapi target")
+  }
+  return {
+    page: {
+      ...queries(browserPage),
+      goto: async (url) => {
+        await browserPage.goto(url, { waitUntil: "domcontentloaded" })
+      },
+      url: () => browserPage.url(),
+      title: () => browserPage.title(),
+      waitForTimeout: h.wait,
+      waitForURL: (url, options) => browserPage.waitForURL(url, options),
+      keyboard: { type: h.type, press: h.press },
+      scroll: h.scroll,
+    },
+    capture: {
+      caption: h.caption,
+      wait: h.wait,
+      screenshot: (path, options) => shot(browserPage, { ...options, path }),
+    },
+    scalar: {
+      request: async (operation = "first") => {
+        requireScalar()
+        await driver.request(operation)
+      },
+      send: async () => {
+        requireScalar()
+        await driver.send()
+      },
+    },
   }
 }

@@ -63,15 +63,17 @@ export default {
       },
     },
   },
-  steps: `
-    caption Check how many books are available
-    request first
-    caption Send a GET request to /books
-    send
-    expect text=37
-    caption The live API reports 37 books available
-    wait 1500
-  `,
+  async run({ page, capture, scalar }) {
+    await capture.caption("Check how many books are available")
+    await scalar.request("/books")
+    await capture.caption("Send a GET request to /books")
+    await scalar.send()
+    const available = page.getByText("37", { exact: true }).last()
+    await available.waitFor()
+    await capture.caption("The live API reports " + (await available.innerText()) + " books available")
+    await capture.screenshot("books.png")
+    await capture.wait(1000)
+  },
   dispose() {
     api.stop(true)
   },
