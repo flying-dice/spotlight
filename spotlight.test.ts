@@ -488,14 +488,38 @@ test("reject invalid viewports before launching the browser", async () => {
   expect(existsSync(join(scratch, "bad-viewport.webm"))).toBe(false)
 }, 30000)
 
-// Chromium decodes a frame from the recording. Corner marks expose padding even when metadata is correct.
-async function decodeCorners(video: string) {
-  const report = join(scratch, "corners-" + crypto.randomUUID() + ".json")
+// Serve the recorded bytes locally and inspect decoded pixels with the recorder’s own Chromium.
+async function decodeRecording(video: string, probe: string) {
+  const report = join(scratch, "frames-" + crypto.randomUUID() + ".json")
   const script = join(scratch, "decode-" + crypto.randomUUID() + ".ts")
   await Bun.write(
     script,
     `const page = \`<video muted playsinline src="video.webm"></video><script>
       const video = document.querySelector("video")
+      ${probe}
+    <\/script>\`
+    const service = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) =>
+      new URL(request.url).pathname === "/video.webm"
+        ? new Response(Bun.file(${JSON.stringify(video)}), { headers: { "Content-Type": "video/webm" } })
+        : new Response(page, { headers: { "Content-Type": "text/html" } }) })
+    export default {
+      url: service.url.href, video: false,
+      async run({ page }) {
+        for (let i = 0; i < 300 && !(await page.title()); i++) await page.waitForTimeout(100)
+        await Bun.write(${JSON.stringify(report)}, await page.title())
+      },
+      dispose() { service.stop(true) },
+    }`,
+  )
+  const result = await run(script)
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+  return JSON.parse(await Bun.file(report).text())
+}
+
+// Corner marks expose padding even when metadata is correct.
+async function decodeCorners(video: string) {
+  return await decodeRecording(video, `
       video.play().then(() => new Promise(done => {
         const next = (_, frame) => frame.mediaTime > 1 ? done() : video.requestVideoFrameCallback(next)
         video.requestVideoFrameCallback(next)
@@ -507,24 +531,7 @@ async function decodeCorners(video: string) {
         const at = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data.slice(0, 3))
         document.title = JSON.stringify({ width: W, height: H, corners: [at(12, 12), at(W - 13, 12), at(12, H - 13), at(W - 13, H - 13)] })
       }, error => document.title = "error " + error)
-    <\/script>\`
-    const service = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) =>
-      new URL(request.url).pathname === "/video.webm"
-        ? new Response(Bun.file(${JSON.stringify(video)}), { headers: { "Content-Type": "video/webm" } })
-        : new Response(page, { headers: { "Content-Type": "text/html" } }) })
-    export default {
-      url: service.url.href, video: false,
-      async run({ page }) {
-        for (let i = 0; i < 100 && !(await page.title()); i++) await page.waitForTimeout(100)
-        await Bun.write(${JSON.stringify(report)}, await page.title())
-      },
-      dispose() { service.stop(true) },
-    }`,
-  )
-  const result = await run(script)
-  expect(result.error).toBe("")
-  expect(result.status).toBe(0)
-  return JSON.parse(await Bun.file(report).text()) as { width: number; height: number; corners: number[][] }
+  `) as { width: number; height: number; corners: number[][] }
 }
 
 test("phone viewport records the full portrait frame with touch taps", async () => {
@@ -775,3 +782,78 @@ test("phone scroll follows a tap into a nested panel", async () => {
   expect(result.error).toBe("")
   expect(result.status).toBe(0)
 }, 30000)
+
+// Check both the example's normal frame and a launcher with an open shadow root.
+const shadowLauncher = `<script>
+  const frame = document.querySelector("iframe")
+  const panel = document.createElement("div")
+  frame.before(panel)
+  const shadow = panel.attachShadow({ mode: "open" })
+  shadow.append(document.querySelector("style").cloneNode(true), frame)
+  document.querySelector("button").onclick = () => frame.hidden = false
+</script>`
+const hostMessages = `<script>
+  addEventListener("message", event => {
+    document.title = event.data === "ready" ? "Ready" : "Unexpected message"
+  }, true)
+  postMessage("ready", "*")
+</script>`
+for (const mobile of [false, true]) {
+  test("embedded app shows " + (mobile ? "tap rings without a cursor" : "cursor and click rings"), async () => {
+    const example = join(import.meta.dir, "examples/embedded.ts")
+    const name = mobile ? "touch-frame" : "mouse-frame"
+    await Bun.write(join(scratch, name + ".ts"), `
+      import demo from ${JSON.stringify(example)}
+      export default {
+        ...demo, viewport: { ...demo.viewport, mobile: ${mobile} },
+        url: demo.url + ${JSON.stringify(encodeURIComponent(mobile ? shadowLauncher : hostMessages))},
+        async run(context) {
+          await demo.run(context)
+          if (!${mobile} && await context.page.title() !== "Ready") throw Error("Host message interference")
+        },
+      }
+    `)
+    const result = await run(name + ".ts")
+    expect(result.error).toBe("")
+    expect(result.status).toBe(0)
+    const marks = await decodeRecording(join(scratch, name + ".webm"), `
+      const canvas = document.createElement("canvas")
+      const ctx = canvas.getContext("2d", { willReadFrequently: true })
+      // Match examples/embedded.ts: host inset, header and border, then the
+      // two button centers. The second scrolls up by the full overflow.
+      const frameOrigin = [40 + 4, 132 + 48 + 4]
+      const pick = [80, 80], save = [230, 550 - (600 - 320)]
+      const targets = [pick, save].map(([x, y]) => [frameOrigin[0] + x, frameOrigin[1] + y])
+      const hits = targets.map(() => ({ ring: false, cursor: false }))
+      video.onended = () => document.title = JSON.stringify(hits)
+      function inspect() {
+        ctx.drawImage(video, 0, 0)
+        targets.forEach(([x,y], i) => {
+          const data = ctx.getImageData(x-40, y-40, 80, 80).data
+          let left = 0, right = 0, cyan = 0
+          for (let p = 0; p < data.length; p += 4) {
+            const dx = (p / 4) % 80 - 40, dy = Math.floor(p / 320) - 40
+            const r = data[p], g = data[p+1], b = data[p+2]
+            if (Math.abs(dy) < 7 && r > 125 && g > 80 && r > b + 65) {
+              if (dx < -8) left++
+              if (dx > 8) right++
+            }
+            // Sample the arrow below the text to exclude blue fringes from video compression.
+            if (dx >= -4 && dx < 25 && dy >= 8 && dy < 32 && b > 145 && g > r+45 && b > r+70) cyan++
+          }
+          const ring = left >= 3 && right >= 3
+          if (ring) hits[i].ring = true
+          if (cyan > 45 && (ring || ${mobile})) hits[i].cursor = true
+        })
+        video.requestVideoFrameCallback(inspect)
+      }
+      video.requestVideoFrameCallback(() => {
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+        inspect()
+      })
+      video.play().catch(error => document.title = "error " + error)
+    `)
+    expect(marks).toEqual([{ ring: true, cursor: !mobile }, { ring: true, cursor: !mobile }])
+  }, 90000)
+}

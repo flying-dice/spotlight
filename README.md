@@ -143,6 +143,20 @@ viewport: { width: 402, height: 874, deviceScaleFactor: 3, mobile: true },
 
 The video matches the CSS size and PNG screenshots are multiplied by the scale factor. The example writes a 402 × 874 WebM and a 1206 × 2622 PNG. Captions span narrow screens. Use `capture.caption(text, { placement: "top" })` to keep them clear of bottom navigation. Sign-in with `--interactive` uses the same viewport and touch input.
 
+### Record an embedded app
+
+Keep the launcher and window controls in view by querying the iframe from the host page. The [reading list example](examples/embedded.ts) opens a sandboxed app, selects a book and scrolls to **Save**.
+
+```ts
+await page.getByRole("button", { name: "Open" }).click()
+const books = page.frameLocator('iframe[title="Books"]')
+await books.getByRole("button", { name: "Select" }).click()
+await books.getByTestId("save").click()
+await books.getByText("Saved").waitFor()
+```
+
+Use a CSS selector that matches exactly one iframe. You can call `frameLocator()` on a page, a locator or another frame. Use `capture.caption()` for captions on the host page. The pointer and tap rings follow the controls inside the frame as it scrolls.
+
 ### Sign in before recording
 
 For an HTTP or HTTPS page, run `spotlight --interactive my-demo.ts` or set `interactive: true` beside `url`. Open the private link on the same machine, verify the site origin and sign in. Select **Resume** when the destination is ready.

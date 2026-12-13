@@ -128,3 +128,11 @@ Feature: Record a demonstration from a script
     When I follow the license and contributing links in the README
     Then the MIT license matches the package metadata
     And the guide describes how to test the source and the native build
+
+  @AC33 @AC34
+  Scenario: Show two actions in a scrolling embedded app
+    Given a launcher that opens a sandboxed iframe inside the host page
+    When I select a book by role and scroll to the save button by test ID
+    Then the app confirms both actions and the host header remains visible
+    And the recording shows a click ring at each control
+    And only the desktop recording shows a cursor
