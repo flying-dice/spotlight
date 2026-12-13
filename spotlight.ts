@@ -297,6 +297,7 @@ const usage = `${accent("Spotlight", amber)} — ${accent("Web, API and terminal
   spotlight help | -h | --help
 
 Set viewport: { width, height, deviceScaleFactor, mobile } beside url for phone sizes.
+Use page.frameLocator("iframe").getByRole("button") to work inside an embedded app.
 
 Tool        User (default)         Project (--project)
 codex       ~/.agents/skills       .agents/skills
@@ -377,6 +378,28 @@ async function controls(page: any, touch = false) {
   // Keep the browser script independent of Bun's bundler helpers.
   await page.addInitScript({
     content: `(() => {
+    // Pointer events stop at a frame boundary. Relay only geometry, one parent
+    // at a time, including for sandboxed and cross-origin documents.
+    const channel = '${crypto.randomUUID()}'
+    function relay(x, y, down) {
+      if (window === top) return illustrate(x, y, down)
+      parent.postMessage({ channel, x, y, down }, '*')
+    }
+    addEventListener('message', event => {
+      if (event.data?.channel !== channel || !event.source) return
+      const { x, y, down } = event.data
+      if (!Number.isFinite(x) || !Number.isFinite(y) || typeof down !== 'boolean') return
+      const frame = Array.from(document.querySelectorAll('iframe,frame')).find(f => f.contentWindow === event.source)
+      if (!frame || !frame.offsetWidth || !frame.offsetHeight) return
+      const bounds = frame.getBoundingClientRect(), style = getComputedStyle(frame)
+      relay(
+        bounds.left + (frame.clientLeft + parseFloat(style.paddingLeft) + x) * bounds.width / frame.offsetWidth,
+        bounds.top + (frame.clientTop + parseFloat(style.paddingTop) + y) * bounds.height / frame.offsetHeight,
+        down,
+      )
+    })
+    addEventListener('pointermove', e => relay(e.clientX, e.clientY, false), true)
+    addEventListener('pointerdown', e => relay(e.clientX, e.clientY, true), true)
     if (window !== top) return
     const host = document.createElement('div')
     host.setAttribute('aria-hidden', 'true')
@@ -410,12 +433,12 @@ async function controls(page: any, touch = false) {
       host.showPopover()
     }
     addEventListener('toggle', e => { if (e.target instanceof HTMLDialogElement) lift() }, true)
-    addEventListener('pointermove', e => position(e.clientX, e.clientY), true)
-    addEventListener('pointerdown', e => {
-      position(e.clientX, e.clientY)
-      ring.style.translate = e.clientX+'px '+e.clientY+'px'
+    function illustrate(x, y, down) {
+      position(x, y)
+      if (!down) return
+      ring.style.translate = x+'px '+y+'px'
       ring.animate([{opacity:1, transform:'scale(.4)'},{opacity:0, transform:'scale(1.8)'}], 550)
-    }, true)
+    }
     addEventListener('demo-cue', e => {
       const {kind, text, x, y, placement} = e.detail
       position(x, y)
@@ -1162,13 +1185,16 @@ function playwrightDriver(page: any, helpers: Awaited<ReturnType<typeof controls
 export type ScreenshotOptions = { path?: string; fullPage?: boolean; overlays?: boolean }
 type TextMatch = string | RegExp
 type MatchOptions = { exact?: boolean }
-interface Queries {
+export interface DemoFrame {
+  frameLocator(css: string): DemoFrame
   locator(css: string): DemoLocator
   getByRole(role: string, options?: MatchOptions & { name?: TextMatch }): DemoLocator
   getByText(text: TextMatch, options?: MatchOptions): DemoLocator
   getByLabel(text: TextMatch, options?: MatchOptions): DemoLocator
   getByPlaceholder(text: TextMatch, options?: MatchOptions): DemoLocator
   getByTestId(id: TextMatch): DemoLocator
+}
+interface Queries extends DemoFrame {
   screenshot(options?: ScreenshotOptions | string): Promise<Uint8Array>
 }
 export interface DemoLocator extends Queries {
@@ -1295,16 +1321,19 @@ function domAdapter(
     }
     return bytes
   }
-  function queries(scope: any): Queries {
+  function selectors(scope: any): DemoFrame {
     return {
+      frameLocator: (css) => selectors(scope.frameLocator("css=" + css)),
       locator: (css) => wrap(scope.locator("css=" + css)),
       getByRole: (role, options) => wrap(scope.getByRole(role, options)),
       getByText: (text, options) => wrap(scope.getByText(text, options)),
       getByLabel: (label, options) => wrap(scope.getByLabel(label, options)),
       getByPlaceholder: (text, options) => wrap(scope.getByPlaceholder(text, options)),
       getByTestId: (id) => wrap(scope.getByTestId(id)),
-      screenshot: (options) => shot(scope, options),
     }
+  }
+  function queries(scope: any): Queries {
+    return { ...selectors(scope), screenshot: (options) => shot(scope, options) }
   }
   function wrap(el: any): DemoLocator {
     const locator: DemoLocator = {

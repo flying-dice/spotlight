@@ -35,6 +35,17 @@ Use the injected Spotlight API. No browser imports are required. When the packag
 - Await waitFor({ state: "visible", timeout: 12000 }), isVisible(), count(), innerText(), textContent(), inputValue() or getAttribute(name). Use TypeScript control flow and throw on unexpected results.
 - Use page.goto(url), page.waitForURL(pattern), page.title(), page.waitForTimeout(ms) and synchronous page.url(). Only the first tab is recorded. Clear captions with capture.caption("") or by navigating.
 
+## Embedded apps
+
+Open the app from its launcher and keep the host page in view. Use a unique CSS selector with frameLocator on a page, locator or frame. Query the controls inside the frame and verify the result there. Captions stay on the host page. Clicks show a ring at the control, including after scrolling and in mobile mode.
+
+```ts
+const books = page.frameLocator('iframe[title="Books"]')
+await books.getByRole("button", { name: "Select" }).click()
+await books.getByTestId("save").click()
+await books.getByText("Saved").waitFor()
+```
+
 ## Screenshots
 
 Use await page.screenshot({ path: "view.png" }) for the viewport, fullPage: true for the document, or locator.screenshot({ path: "detail.png" }) for an element. All return PNG bytes. Omit path for in-memory use. capture.screenshot(path, options) is the page shorthand. Pass overlays: true to include captions and cursor. Relative paths resolve beside the output video. Existing files are protected. Set video: false beside run to take only screenshots.
