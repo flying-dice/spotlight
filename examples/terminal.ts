@@ -1,7 +1,7 @@
 const windows = process.platform === "win32"
 export default {
   terminal: {
-    title: "DemoScript   /   Interactive shell",
+    title: "Spotlight   /   Interactive shell",
     command: windows ? ["cmd.exe", "/d", "/q", "/k", "prompt $G$S"] : ["/bin/sh", "-i"],
     env: { PS1: "> ", ENV: "" },
   },

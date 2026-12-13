@@ -6,7 +6,7 @@ import { brotliDecompressSync } from "node:zlib"
 
 // The compiler replaces this line with file imports. Keep Playwright's on-disk layout.
 const embedded: Record<string, string> = {}
-const VERSION = "0.1.0"
+const VERSION = "0.1.1"
 const root = import.meta.dir
 const browserFile = "@sparticuz/chromium/bin/chromium.br"
 const scalarFile = "@scalar/api-reference/dist/browser/standalone.js"
@@ -64,7 +64,7 @@ async function compile() {
       ),
     )
     const result = Bun.spawnSync(
-      [process.execPath, "build", "--compile", temp, "--outfile", join(root, "dist/demoscript")],
+      [process.execPath, "build", "--compile", temp, "--outfile", join(root, "dist/spotlight")],
       { stdout: "inherit", stderr: "inherit" },
     )
     if (!result.success) throw Error("Compilation failed")
@@ -78,7 +78,7 @@ async function record(input: string, output?: string, interactive = false) {
   const destination = resolve(output ?? basename(input).replace(/\.ts$/, "") + ".webm")
   if (!existsSync(script)) throw Error("Missing demo script " + script)
 
-  const work = mkdtempSync(join(tmpdir(), "demoscript-"))
+  const work = mkdtempSync(join(tmpdir(), "spotlight-"))
   let browser, site, demo, verifyApi, session, context
   try {
     demo = (await import(script)).default
@@ -245,7 +245,7 @@ async function record(input: string, output?: string, interactive = false) {
   }
 }
 
-import skill from "./skills/demoscript/SKILL.md" with { type: "text" }
+import skill from "./skills/spotlight/SKILL.md" with { type: "text" }
 import { homedir } from "node:os"
 import { mkdirSync, lstatSync, readFileSync, writeFileSync, renameSync } from "node:fs"
 
@@ -256,13 +256,13 @@ const destinations = new Map([
   ["copilot", ".copilot"],
 ])
 
-const usage = `DemoScript — record a browser or Scalar API walkthrough
-  demoscript [--interactive] my-demo.ts [output.webm]
-  demoscript --version
-  demoscript self-update [--check]
-  demoscript install-skill TOOL [--project] [--dry-run] [--force]
-  demoscript install-skill --dir PATH [--dry-run] [--force]
-  demoscript help | -h | --help
+const usage = `Spotlight — record a browser or Scalar API walkthrough
+  spotlight [--interactive] my-demo.ts [output.webm]
+  spotlight --version
+  spotlight self-update [--check]
+  spotlight install-skill TOOL [--project] [--dry-run] [--force]
+  spotlight install-skill --dir PATH [--dry-run] [--force]
+  spotlight help | -h | --help
 
 Tool        User (default)         Project (--project)
 codex       ~/.agents/skills       .agents/skills
@@ -270,10 +270,10 @@ claude      ~/.claude/skills       .claude/skills
 gemini      ~/.gemini/skills       .gemini/skills
 copilot     ~/.copilot/skills      .github/skills
 
-The installer adds demoscript/SKILL.md to the selected skills directory.
+The installer adds spotlight/SKILL.md to the selected skills directory.
 --project uses the current directory. --dir specifies a custom skills root.
 Preview with --dry-run. Use --force only to replace an edited skill.
-Example: bunx github:flying-dice/demoscript install-skill claude --project`
+Example: bunx github:flying-dice/spotlight install-skill claude --project`
 
 function installSkill(args: string[]) {
   const flags = new Set(args.filter((arg) => ["--project", "--dry-run", "--force"].includes(arg)))
@@ -291,7 +291,7 @@ function installSkill(args: string[]) {
       "skills",
     )
   }
-  const dir = join(base, "demoscript")
+  const dir = join(base, "spotlight")
   const target = join(dir, "SKILL.md")
   if (flags.has("--dry-run")) return console.log("Destination:", target)
   if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())
@@ -346,10 +346,10 @@ async function controls(page: any) {
     if (window !== top) return
     const host = document.createElement('div')
     host.setAttribute('aria-hidden', 'true')
-    host.setAttribute('data-demoscript-overlay','')
+    host.setAttribute('data-spotlight-overlay','')
     host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important'
     host.popover = 'manual'
-    host.style.cssText += ';visibility:var(--demoscript-visibility,visible)!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;background:transparent!important;border:none!important'
+    host.style.cssText += ';visibility:var(--spotlight-visibility,visible)!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;background:transparent!important;border:none!important'
     const root = host.attachShadow({mode:'closed'})
     root.innerHTML = '<style>' +
       'div{position:absolute;bottom:5%;font:600 19px/1.35 system-ui;color:white;background:#11182cf5;border:1px solid #ffffff40;border-radius:14px;padding:11px 19px;box-shadow:0 5px 22px #0003;overflow-wrap:anywhere}' +
@@ -727,7 +727,7 @@ function domAdapter(
     const bytes = await target.screenshot({
       type: "png",
       fullPage,
-      style: overlays ? undefined : "[data-demoscript-overlay]{--demoscript-visibility:hidden!important}",
+      style: overlays ? undefined : "[data-spotlight-overlay]{--spotlight-visibility:hidden!important}",
     })
     if (out) {
       mkdirSync(dirname(out), { recursive: true })
@@ -884,7 +884,7 @@ function camera(page: any, handles: WeakMap<DemoLocator, any>) {
           "all:initial;position:fixed;inset:auto;margin:0;pointer-events:none;border-radius:8px"
         document.documentElement.append(shade)
         shade.showPopover()
-        const cues = document.querySelector<HTMLElement>("[data-demoscript-overlay]:popover-open")
+        const cues = document.querySelector<HTMLElement>("[data-spotlight-overlay]:popover-open")
         cues?.hidePopover()
         cues?.showPopover()
 
@@ -1127,7 +1127,7 @@ async function openTerminal(
 // Playwright is loaded dynamically from disk in the standalone recorder.
 async function interactiveLogin(page: any): Promise<void> {
   const path = "/" + crypto.randomUUID() + "/"
-  const viewer = `<!doctype html><html lang="en"><meta charset="utf-8"><title>DemoScript · Sign in</title>
+  const viewer = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Spotlight · Sign in</title>
   <style>
     body{margin:0;background:#161922;color:#fff;font:16px system-ui}
     header{display:flex;align-items:center;gap:1.5rem;padding:12px 3vw}
@@ -1241,7 +1241,7 @@ async function selfUpdate(args: string[]): Promise<void> {
   const local = args.length === 3 && args[0] === "--from-dir" && !!args[1] && args[2] === "--reinstall"
   const checking = args.length === 1 && args[0] === "--check"
   if (!local && !checking && args.length)
-    throw Error("Usage: demoscript self-update [--check | --from-dir PATH --reinstall]")
+    throw Error("Usage: spotlight self-update [--check | --from-dir PATH --reinstall]")
   if (!bundled)
     throw Error(
       "Self-update requires the standalone executable. Update the source with your package manager.",
@@ -1251,8 +1251,8 @@ async function selfUpdate(args: string[]): Promise<void> {
   const platform = (windows ? "windows" : process.platform) + "-" + process.arch
   if (!["linux-x64", "windows-x64", "darwin-x64", "darwin-arm64"].includes(platform))
     throw Error("No release for " + platform)
-  const name = "demoscript-" + platform + (windows ? ".exe" : "")
-  const project = "flying-dice/demoscript"
+  const name = "spotlight-" + platform + (windows ? ".exe" : "")
+  const project = "flying-dice/spotlight"
   const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
   async function download(url: string) {
     const response = await fetch(url, { signal: AbortSignal.timeout(300000) })
@@ -1290,7 +1290,7 @@ async function selfUpdate(args: string[]): Promise<void> {
 
   const { realpathSync, renameSync } = await import("node:fs")
   const installed = realpathSync(process.execPath)
-  const stage = mkdtempSync(join(dirname(installed), ".demoscript-update-"))
+  const stage = mkdtempSync(join(dirname(installed), ".spotlight-update-"))
   const candidate = join(stage, name)
   try {
     if (local) copyFileSync(join(args[1], name), candidate)
@@ -1314,7 +1314,7 @@ async function selfUpdate(args: string[]): Promise<void> {
       if (windows) renameSync(backup, installed)
       throw error
     }
-    console.log("Installed demoscript " + version)
+    console.log("Installed spotlight " + version)
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }

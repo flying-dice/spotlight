@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-fail() { echo "demoscript: $*" >&2; exit 1; }
+fail() { echo "spotlight: $*" >&2; exit 1; }
 
 version=latest
 bin="$HOME/.local/bin"
@@ -18,17 +18,17 @@ while (( $# )); do
 done
 
 case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) asset=demoscript-linux-x64 ;;
-    Darwin-x86_64) asset=demoscript-darwin-x64 ;;
-    Darwin-arm64) asset=demoscript-darwin-arm64 ;;
+    Linux-x86_64) asset=spotlight-linux-x64 ;;
+    Darwin-x86_64) asset=spotlight-darwin-x64 ;;
+    Darwin-arm64) asset=spotlight-darwin-arm64 ;;
     *) fail "supported platforms are Linux x64 and macOS x64 or arm64" ;;
 esac
 
-base=https://github.com/flying-dice/demoscript/releases
+base=https://github.com/flying-dice/spotlight/releases
 if [[ $version == latest ]]; then
     base="$base/latest/download"
 else
-    [[ $version =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "expected a version like v0.1.0"
+    [[ $version =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "expected a version like v0.1.1"
     base="$base/download/v${version#v}"
 fi
 fetch() {
@@ -40,8 +40,8 @@ fetch() {
 }
 
 mkdir -p -- "$bin"
-[[ ! -d $bin/demoscript ]] || fail "$bin/demoscript is a directory"
-stage=$(mktemp -d "$bin/.demoscript.XXXXXXXX")
+[[ ! -d $bin/spotlight ]] || fail "$bin/spotlight is a directory"
+stage=$(mktemp -d "$bin/.spotlight.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 fetch "$asset.sha256"
 fetch "$asset"
@@ -55,5 +55,5 @@ fi
     fail "SHA-256 checksum mismatch for $asset"
 
 chmod 755 "$stage/$asset"
-mv -f -- "$stage/$asset" "$bin/demoscript"
-printf 'Installed %s/demoscript\nAdd %s to PATH if needed.\n' "$bin" "$bin"
+mv -f -- "$stage/$asset" "$bin/spotlight"
+printf 'Installed %s/spotlight\nAdd %s to PATH if needed.\n' "$bin" "$bin"

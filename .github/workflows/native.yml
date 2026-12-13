@@ -24,7 +24,7 @@ jobs:
           if gh release view "$tag" --json isDraft > draft.json; then
             jq -e '.isDraft == true' draft.json
           else
-            gh release create "$tag" --verify-tag --draft --title "DemoScript $tag" \
+            gh release create "$tag" --verify-tag --draft --title "Spotlight $tag" \
               --notes "Standalone recorders for Windows, Linux and macOS. See the README for installation and examples."
           fi
 
@@ -50,9 +50,9 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
-            export DEMOSCRIPT="$(cygpath -w "$PWD/dist/demoscript.exe")"
+            export SPOTLIGHT="$(cygpath -w "$PWD/dist/spotlight.exe")"
           else
-            export DEMOSCRIPT="$PWD/dist/demoscript"
+            export SPOTLIGHT="$PWD/dist/spotlight"
           fi
           bun test
       - run: bun stage.ts
@@ -70,7 +70,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tested-${{ matrix.os }}
-          path: dist/demoscript-*
+          path: dist/spotlight-*
           if-no-files-found: error
           compression-level: 1
           retention-days: 2
@@ -100,9 +100,14 @@ jobs:
           test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
           assets=(install.sh install.cmd install.ps1)
           for os in linux-x64 darwin-x64 darwin-arm64 windows-x64.exe; do
-            file="verified/demoscript-$os"
+            file="verified/spotlight-$os"
             test "$(sha256sum < "$file" | cut -d' ' -f1)" = "$(cat "$file.sha256")"
             assets+=("$file" "$file.sha256")
+            # v0.1.0 updaters request the original asset names through GitHub redirects.
+            legacy="verified/demoscript-$os"
+            ln "$file" "$legacy"
+            ln "$file.sha256" "$legacy.sha256"
+            assets+=("$legacy" "$legacy.sha256")
           done
           gh release upload "$tag" --clobber "${assets[@]}"
           id=$(gh release view "$tag" --json databaseId --jq .databaseId)

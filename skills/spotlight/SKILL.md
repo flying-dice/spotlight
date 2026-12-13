@@ -1,12 +1,12 @@
 ---
-name: demoscript
+name: spotlight
 description: Record captioned website, terminal and REST API walkthroughs with focus zoom, interact with page elements, take PNG screenshots, author OpenAPI specs and demonstrate requests in local Scalar.
 ---
 
 Write one trusted my-demo.ts with a default export. Run on Windows x64, Linux x64, WSL or macOS with Bun 1.4.5 or newer. Use fresh paths for each take.
 
-    bunx github:flying-dice/demoscript my-demo.ts
-    demoscript my-demo.ts walkthrough.webm
+    bunx github:flying-dice/spotlight my-demo.ts
+    spotlight my-demo.ts walkthrough.webm
 
 ## Web
 
@@ -28,7 +28,7 @@ export default {
 }
 ```
 
-Use the injected DemoScript API. No browser imports are required. When the package is installed locally, use `import type { Demo } from "demoscript"` and `satisfies Demo` for type hints.
+Use the injected Spotlight API. No browser imports are required. When the package is installed locally, use `import type { Demo } from "spotlight"` and `satisfies Demo` for type hints.
 
 - Chain page or locator queries: locator(css), getByRole(role, { name }), getByLabel(text), getByText(text), getByPlaceholder(text), getByTestId(id). Use first(), last(), nth(index) or filter({ hasText }) to narrow a match.
 - Await locator actions: hover(), click(), fill(value), type(text), press(key), dragTo(other), scrollIntoViewIfNeeded(). Fill clicks, clears and types progressively. Use page.keyboard.press("Control+a"), page.keyboard.type(text) or page.scroll(pixels) for page input.
@@ -101,6 +101,6 @@ Use Bun 1.4.5 or newer or a current standalone build. Commands run locally with 
 
 ## Interactive login
 
-The default viewport and WebM are 1440 × 1080 (4:3). For an HTTP or HTTPS web demo use `demoscript --interactive my-demo.ts` or set `interactive: true` beside url. Keep the printed loopback link private. Let the user open it on the same machine, verify the displayed origin and sign in. Wait until the destination is visible before selecting Resume. Do not ask for passwords, record the login viewer or automate real credentials.
+The default viewport and WebM are 1440 × 1080 (4:3). For an HTTP or HTTPS web demo use `spotlight --interactive my-demo.ts` or set `interactive: true` beside url. Keep the printed loopback link private. Let the user open it on the same machine, verify the displayed origin and sign in. Wait until the destination is visible before selecting Resume. Do not ask for passwords, record the login viewer or automate real credentials.
 
 The viewer stops on Resume. Recording starts in a fresh tab at the final URL with cookies, local storage, IndexedDB and the current origin's session storage transferred in memory. The page reloads. Unsaved forms, popup authentication and device passkeys are not supported. Check that the resumed screen contains no private information.

@@ -7,7 +7,7 @@ installer="$(dirname "$0")/install.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/test home"
-installed="$HOME/.local/bin/demoscript"
+installed="$HOME/.local/bin/spotlight"
 
 bash "$installer" --version "v$expected" --source-dir "$source_dir"
 version=$("$installed" --version)
@@ -15,7 +15,7 @@ version=$("$installed" --version)
 before=$(cksum < "$installed")
 
 mkdir "$work/broken"
-for checksum in "$source_dir"/demoscript-*.sha256; do
+for checksum in "$source_dir"/spotlight-*.sha256; do
     cp "$checksum" "$work/broken/"
     printf 'damaged' > "$work/broken/$(basename "${checksum%.sha256}")"
 done

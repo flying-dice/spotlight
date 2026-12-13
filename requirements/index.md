@@ -1,12 +1,12 @@
-# demo-script
+# Spotlight
 
-Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries each passed 15 tests with 109 assertions. Bash, PowerShell 5.1 and 7, CMD and self-update passed local release checks. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
+Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries each passed 16 tests with 114 assertions. Bash, PowerShell 5.1 and 7, CMD and self-update passed local release checks. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
 
 ## Record a demonstration · Must have
 
 As an agent, I want to describe a sequence once so that anyone can record the demonstration without writing browser automation.
 
-1. A TypeScript script run by `bunx github:flying-dice/demoscript my-demo.ts` drives the web target in order and produces a playable WebM showing the result.
+1. A TypeScript script run by `bunx github:flying-dice/spotlight my-demo.ts` drives the web target in order and produces a playable WebM showing the result.
 2. Viewers can follow pointer travel, identify clicks, see text appear progressively and read the key pressed.
 3. For an API, the recorder automatically opens a local Scalar reference using the supplied OpenAPI document and lets the script demonstrate a real request and response.
 4. Invalid input produces a useful diagnostic and nonzero exit.
@@ -40,5 +40,7 @@ The steps DSL keeps browser actions portable across engines. Playwright handles 
 
 16. 1440x1080 default web, terminal and API including screenshots and video. Capture real examples for README.
 17. Opt-in --interactive on web starts a local login before recording; resume with session, don't publish login frames or store credentials. Test on CI.
-18. Install verified native assets from GitHub Releases for linux-x64, windows-x64, darwin-x64, darwin-arm64 using install.sh, install.ps1, install.cmd. Asset demoscript-OS-ARCH[.exe] and matching .sha256 with hex digest. User bin ~/.local/bin. CLI --version prints 0.1.0; self-update via verified assets, reject downgrade.
-19. CI exercises native binaries, installer tests including both CMD and PS1 and self-update. Tag v0.1.0 stages draft release; publish only after success. No bypass on failure.
+18. Install verified native assets from GitHub Releases for linux-x64, windows-x64, darwin-x64, darwin-arm64 using install.sh, install.ps1, install.cmd. Asset spotlight-OS-ARCH[.exe] and matching .sha256 with hex digest. User bin ~/.local/bin. CLI --version matches package.json; self-update via verified assets, reject downgrade.
+19. CI exercises native binaries, installer tests including both CMD and PS1 and self-update. A stable version tag stages draft release; publish only after success. No bypass on failure.
+
+20. Publish the CLI, package, skill and native installers as Spotlight. Use spotlight for the executable, repository path and skill directory. Existing TypeScript demos run unchanged. Preserve published history and the v0.1.0 release.

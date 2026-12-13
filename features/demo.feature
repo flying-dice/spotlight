@@ -89,3 +89,9 @@ Feature: Record a demonstration from a script
   Scenario: Publishing requires all installer checks
     Given a release tag with any failed or skipped platform or installer test
     Then the release remains a draft
+
+  @AC20
+  Scenario: Discover Spotlight
+    When I install the spotlight package and open its help
+    Then the executable, entry point, help and bundled skill agree on the name spotlight
+    And existing web, API and terminal scripts run unchanged

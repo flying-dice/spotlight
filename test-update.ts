@@ -7,9 +7,9 @@ const release = resolve(Bun.argv[2] ?? "dist")
 const version = (await Bun.file("package.json").json()).version
 const windows = process.platform === "win32"
 const suffix = windows ? ".exe" : ""
-const asset = `demoscript-${windows ? "windows" : process.platform}-${process.arch}${suffix}`
-const work = mkdtempSync(join(tmpdir(), "demoscript update & "))
-const installed = join(work, "demoscript" + suffix)
+const asset = `spotlight-${windows ? "windows" : process.platform}-${process.arch}${suffix}`
+const work = mkdtempSync(join(tmpdir(), "spotlight update & "))
+const installed = join(work, "spotlight" + suffix)
 const run = (...args: string[]) => Bun.spawnSync([installed, ...args], { timeout: 120000 })
 function checkVersion() {
   const result = run("--version")

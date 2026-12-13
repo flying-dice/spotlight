@@ -1,12 +1,12 @@
 # ../requirements/index.md
-Feature: Install demo-script from a release
+Feature: Install Spotlight from a release
   As a demo author I want a verified native executable in my own bin directory.
 
   @AC18 @AC19
   Scenario Outline: Install a release candidate
     Given the native release asset for my system and its SHA-256 checksum
-    When I run <installer> for v0.1.0
-    Then the installed demoscript prints "0.1.0" for --version
+    When I run <installer> for v0.1.1
+    Then the installed spotlight prints "0.1.1" for --version
 
     Examples:
       | installer                             |

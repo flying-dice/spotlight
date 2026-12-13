@@ -1,11 +1,11 @@
 {
-  "name": "demoscript",
-  "version": "0.1.0",
+  "name": "spotlight",
+  "version": "0.1.1",
   "bin": {
-    "demoscript": "./demoscript.ts"
+    "spotlight": "./spotlight.ts"
   },
   "scripts": {
-    "build": "bun demoscript.ts --compile",
+    "build": "bun spotlight.ts --compile",
     "test": "bun test"
   },
   "dependencies": {
@@ -14,12 +14,12 @@
     "playwright-core": "1.66.0"
   },
   "files": [
-    "demoscript.ts",
+    "spotlight.ts",
     "examples",
     "skills",
     "README.md"
   ],
-  "types": "./demoscript.ts",
+  "types": "./spotlight.ts",
   "engines": {
     "bun": ">=1.4.5"
   },

@@ -1,6 +1,10 @@
-# DemoScript
+# Spotlight
 
-Record a website, a REST API in Scalar, or a real terminal with a short TypeScript file. DemoScript writes silent **1440 × 1080 (4:3)** WebM video and PNG screenshots. Cursor movement, clicks, typing counts, keyboard shortcuts, captions and zoom are illustrated as the script runs.
+Record a website, a REST API in Scalar, or a real terminal with a short TypeScript file. Spotlight writes silent **1440 × 1080 (4:3)** WebM video and PNG screenshots. Cursor movement, clicks, typing counts, keyboard shortcuts, captions and zoom are illustrated as the script runs.
+
+## Moving from DemoScript
+
+The command is now `spotlight`. Run `bunx github:flying-dice/spotlight my-demo.ts` with Bun 1.4.5 or newer. Your existing TypeScript demos work unchanged. Run the installer below to get the new command, then use `spotlight install-skill` for your agent. If you use a type-only package import, update it to `import type { Demo } from "spotlight"`. The original v0.1.0 release is preserved. Its self-updater updates the binary in place under the old command name.
 
 ## Watch the demos
 
@@ -13,45 +17,45 @@ Select a preview to open its full-resolution WebM. These recordings use local fi
 
 ## Install
 
-Download a [standalone release](https://github.com/flying-dice/demoscript/releases/latest) or use one of the installers. Each selects the native executable, verifies its SHA-256 against the matching release checksum, and installs into `~/.local/bin`. Add that directory to your PATH if needed. No administrator access or Bun installation is required for the native build. Linux needs standard Chromium system libraries and fonts.
+Spotlight installers require v0.1.1 or newer. If the latest release is still v0.1.0, use the Bun command above. Download a [standalone release](https://github.com/flying-dice/spotlight/releases/latest) or use one of the installers. Each selects the native executable, verifies its SHA-256 against the matching release checksum, and installs into `~/.local/bin`. Add that directory to your PATH if needed. No administrator access or Bun installation is required for the native build. Linux needs standard Chromium system libraries and fonts.
 
 ### Linux x64 and macOS (Apple Silicon or Intel)
 
 ```bash
-curl -fsSLo install.sh https://github.com/flying-dice/demoscript/releases/latest/download/install.sh
+curl -fsSLo install.sh https://github.com/flying-dice/spotlight/releases/latest/download/install.sh
 bash install.sh
 ```
 
 ### Windows x64 · PowerShell
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing https://github.com/flying-dice/demoscript/releases/latest/download/install.ps1 -OutFile install.ps1
+Invoke-WebRequest -UseBasicParsing https://github.com/flying-dice/spotlight/releases/latest/download/install.ps1 -OutFile install.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 ### Windows x64 · Command Prompt
 
 ```bat
-curl.exe -fsSLo install.cmd https://github.com/flying-dice/demoscript/releases/latest/download/install.cmd
+curl.exe -fsSLo install.cmd https://github.com/flying-dice/spotlight/releases/latest/download/install.cmd
 install.cmd
 ```
 
-Review downloaded scripts before running them. CMD checks the pinned PowerShell installer before invoking it. For a specific release, pass `--version v0.1.0` to Bash or `-Version v0.1.0` to either Windows installer. Change the destination with `--install-dir DIR` or `-InstallDir DIR`.
+Review downloaded scripts before running them. CMD checks the pinned PowerShell installer before invoking it. For a specific release, pass `--version v0.1.1` to Bash or `-Version v0.1.1` to either Windows installer. Change the destination with `--install-dir DIR` or `-InstallDir DIR`.
 
 ## Update the standalone CLI
 
 ```sh
-demoscript --version
-demoscript self-update --check
-demoscript self-update
+spotlight --version
+spotlight self-update --check
+spotlight self-update
 ```
 
-The updater checks the latest published stable GitHub release, verifies the checksum and executable version, and refuses downgrades. It needs write access to the installation directory. Windows keeps the previous executable as `demoscript.exe.previous`. Bun users can pin a release with `bunx github:flying-dice/demoscript#v0.1.0 my-demo.ts`.
+The updater checks the latest published stable GitHub release, verifies the checksum and executable version, and refuses downgrades. It needs write access to the installation directory. Windows keeps the previous executable as `spotlight.exe.previous`. Bun users can pin a release with `bunx github:flying-dice/spotlight#v0.1.1 my-demo.ts`.
 
 ## Sign in before recording
 
 ```sh
-demoscript --interactive my-demo.ts
+spotlight --interactive my-demo.ts
 ```
 
 For an HTTP or HTTPS web demo, start with the page that requires sign-in. Open the private loopback link printed in the terminal on the same machine. Verify the site origin, use the live browser view to sign in, then select **Resume** once the desired page has loaded. The script can also opt in with `interactive: true` beside `url`.
@@ -63,7 +67,7 @@ The sign-in view runs before video capture. On Resume, the viewer closes and the
 On Windows x64, Linux x64 (including Ubuntu in WSL) or macOS (Intel and Apple Silicon), install Bun 1.4.5 or newer and run this from the folder containing your script.
 
 ```sh
-bunx github:flying-dice/demoscript my-demo.ts
+bunx github:flying-dice/spotlight my-demo.ts
 ```
 
 Bun fetches the package and its pinned dependencies on first use. The package includes Playwright, Scalar and xterm.js. Linux x64 uses packaged Chromium and FFmpeg. On Windows and macOS the source CLI automatically fetches the matching browser and encoder into the Playwright cache on first recording or build. Internet access is required for that step. Use a standard Linux desktop or WSL installation with Chromium system libraries and fonts. Allow several hundred MB of free space. A second argument sets the output path. Existing files are protected.
@@ -91,20 +95,20 @@ Use `page` for scoped DOM locators, input, navigation and inspection. Use `captu
 
 The [web example](examples/web.ts) captures a result element. The [bookshop example](examples/books.ts) uses `scalar.request("/books")`, `scalar.send()` and DOM queries to verify a live response. The [market example](examples/api.ts) retains the legacy steps syntax. Choose either `run` or `steps`. The bundled help lists the supported methods.
 
-For editor completion with a locally installed package, use `import type { Demo } from "demoscript"` and end the exported object with `satisfies Demo`. No runtime import is needed.
+For editor completion with a locally installed package, use `import type { Demo } from "spotlight"` and end the exported object with `satisfies Demo`. No runtime import is needed.
 
-See [the agent skill](skills/demoscript/SKILL.md) for the command reference and target syntax. Scripts export data for the interpreter and can optionally use dispose() to close a test fixture. The driver translates locator queries and actions to Playwright. A future driver can implement the same interface.
+See [the agent skill](skills/spotlight/SKILL.md) for the command reference and target syntax. Scripts export data for the interpreter and can optionally use dispose() to close a test fixture. The driver translates locator queries and actions to Playwright. A future driver can implement the same interface.
 
 ## Bundled help and skill installer
 
-Run the same commands with the standalone binary by replacing `bunx github:flying-dice/demoscript` with `./dist/demoscript`. Help includes web and Scalar examples and the full command reference. Both commands work offline once the package or binary is available.
+Run the same commands with the standalone binary by replacing `bunx github:flying-dice/spotlight` with `./dist/spotlight`. Help includes web and Scalar examples and the full command reference. Both commands work offline once the package or binary is available.
 
 ```sh
-bunx github:flying-dice/demoscript --help
-bunx github:flying-dice/demoscript install-skill claude --dry-run
-bunx github:flying-dice/demoscript install-skill claude
-bunx github:flying-dice/demoscript install-skill codex --project
-bunx github:flying-dice/demoscript install-skill --dir ./other-agent/skills
+bunx github:flying-dice/spotlight --help
+bunx github:flying-dice/spotlight install-skill claude --dry-run
+bunx github:flying-dice/spotlight install-skill claude
+bunx github:flying-dice/spotlight install-skill codex --project
+bunx github:flying-dice/spotlight install-skill --dir ./other-agent/skills
 ```
 
 | Tool | User default | Project (current directory) |
@@ -114,7 +118,7 @@ bunx github:flying-dice/demoscript install-skill --dir ./other-agent/skills
 | gemini | ~/.gemini/skills | .gemini/skills |
 | copilot | ~/.copilot/skills | .github/skills |
 
-Each command installs `demoscript/SKILL.md` under the selected directory. Repeat for other tools. Identical copies stay unchanged. Use `--force` to replace a modified copy. When running in WSL, user paths refer to the Linux home directory.
+Each command installs `spotlight/SKILL.md` under the selected directory. Repeat for other tools. Identical copies stay unchanged. Use `--force` to replace a modified copy. When running in WSL, user paths refer to the Linux home directory.
 
 ## Record a REST API
 
@@ -122,9 +126,9 @@ Each command installs `demoscript/SKILL.md` under the selected directory. Repeat
 
 ```sh
 bun install --frozen-lockfile
-./demoscript.ts examples/web.ts
-./demoscript.ts examples/api.ts
-./demoscript.ts examples/books.ts
+./spotlight.ts examples/web.ts
+./spotlight.ts examples/api.ts
+./spotlight.ts examples/books.ts
 ```
 
 ## Focus the recording
@@ -168,7 +172,7 @@ Use an executable and arguments in terminal.command. Optional cwd and env config
 
 Use Bun 1.4.5 or newer or a current standalone build. Commands run locally with the agent's permissions and inherited environment. Use a clean working directory. Never enter credentials or display secret environment values. No audio is recorded.
 
-See [the interactive terminal demo](examples/terminal.ts) for a correction with Backspace. DemoScript uses Bun.Terminal with ConPTY on Windows and a POSIX PTY on Linux and macOS. It renders the session in a 94-column, 22-row xterm.js viewport.
+See [the interactive terminal demo](examples/terminal.ts) for a correction with Backspace. Spotlight uses Bun.Terminal with ConPTY on Windows and a POSIX PTY on Linux and macOS. It renders the session in a 94-column, 22-row xterm.js viewport.
 
 ## Releases
 
@@ -179,10 +183,10 @@ A stable `vMAJOR.MINOR.PATCH` tag matching package.json starts the [GitHub workf
 ```sh
 bun test
 bun run build
-DEMOSCRIPT="$PWD/dist/demoscript" bun test
-./dist/demoscript my-demo.ts output.webm
+SPOTLIGHT="$PWD/dist/spotlight" bun test
+./dist/spotlight my-demo.ts output.webm
 ```
 
-Build on the target operating system and architecture. On Windows use `bun demoscript.ts` for source scripts and `dist\demoscript.exe` for the binary. The native binary bundles Bun and the runtime assets. It unpacks into a private temporary directory on each run. That filesystem must allow execution. No package installation or browser download is needed on the destination machine. Third-party components retain their respective licenses. Check their redistribution terms before sharing a compiled build.
+Build on the target operating system and architecture. On Windows use `bun spotlight.ts` for source scripts and `dist\spotlight.exe` for the binary. The native binary bundles Bun and the runtime assets. It unpacks into a private temporary directory on each run. That filesystem must allow execution. No package installation or browser download is needed on the destination machine. Third-party components retain their respective licenses. Check their redistribution terms before sharing a compiled build.
 
 Only run trusted TypeScript and trusted sites. Scripts execute locally with your account's permissions. The browser is automated in headless mode. Use isolated test data and review the recording before sharing it. Page contents, including field values and API responses, remain visible. Browser chrome, other tabs, audio and OS dialogs are outside the recording. A page navigation clears captions. Use the provided page and locator methods for illustrated actions.

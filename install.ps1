@@ -14,8 +14,8 @@ if (!$architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
 if ($env:OS -ne 'Windows_NT' -or $architecture -ne 'AMD64') {
     throw 'This installer requires Windows x64.'
 }
-$asset = 'demoscript-windows-x64.exe'
-$releases = 'https://github.com/flying-dice/demoscript/releases'
+$asset = 'spotlight-windows-x64.exe'
+$releases = 'https://github.com/flying-dice/spotlight/releases'
 $base = if ($Version -eq 'latest') {
     "$releases/latest/download"
 } else {
@@ -31,8 +31,8 @@ function Get-ReleaseFile([string]$Name, [string]$Destination) {
 }
 
 $bin = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
-$target = Join-Path $bin 'demoscript.exe'
-$stage = New-Item -ItemType Directory -Path (Join-Path $bin ".demoscript.$([guid]::NewGuid())") -Force
+$target = Join-Path $bin 'spotlight.exe'
+$stage = New-Item -ItemType Directory -Path (Join-Path $bin ".spotlight.$([guid]::NewGuid())") -Force
 try {
     $candidate = Join-Path $stage $asset
     Get-ReleaseFile "$asset.sha256" "$candidate.sha256"
