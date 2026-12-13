@@ -59,3 +59,40 @@ test("DSL errors include the line number", async () => {
   expect(result.error).toContain("line 2")
   expect(existsSync(join(scratch, "syntax.webm"))).toBe(false)
 })
+
+test("offline help and safe skill installation", async () => {
+  const invoke = (...args: string[]) =>
+    Bun.spawnSync([cli, ...args], { cwd: scratch, env: { ...process.env, HOME: scratch } })
+  const help = invoke("--help").stdout.toString()
+  for (const term of ["install-skill", "caption", "openapi", "request /oranges"]) expect(help).toContain(term)
+  const expected = await Bun.file(join(import.meta.dir, "skills/demoscript/SKILL.md")).text()
+  for (const [tool, dir] of [
+    ["codex", ".agents"],
+    ["claude", ".claude"],
+    ["gemini", ".gemini"],
+    ["copilot", ".copilot"],
+  ]) {
+    const path = join(scratch, dir, "skills/demoscript/SKILL.md")
+    const args = ["install-skill", tool]
+    expect(invoke(...args, "--dry-run").stdout.toString()).toContain(path)
+    expect(existsSync(path)).toBe(false)
+    expect(invoke(...args).exitCode).toBe(0)
+    expect(await Bun.file(path).text()).toBe(expected)
+    expect(invoke(...args).exitCode).toBe(0)
+  }
+  const args = ["install-skill", "copilot", "--project"]
+  const path = join(scratch, ".github/skills/demoscript/SKILL.md")
+  expect(invoke(...args).exitCode).toBe(0)
+  await Bun.write(path, "edited")
+  expect(invoke(...args).exitCode).not.toBe(0)
+  expect(await Bun.file(path).text()).toBe("edited")
+  expect(invoke(...args, "--force").exitCode).toBe(0)
+  expect(await Bun.file(path).text()).toBe(expected)
+  expect(invoke("install-skill", "--dir", "custom").exitCode).toBe(0)
+  expect(await Bun.file(join(scratch, "custom/demoscript/SKILL.md")).text()).toBe(expected)
+  expect(invoke("install-skill", "unknown").exitCode).not.toBe(0)
+  const fs = await import("node:fs")
+  fs.unlinkSync(path)
+  fs.symlinkSync(join(scratch, "custom/demoscript/SKILL.md"), path)
+  expect(invoke(...args, "--force").exitCode).not.toBe(0)
+}, 30000)

@@ -1,6 +1,6 @@
 # demo-script
 
-Verified on Ubuntu WSL x64 with Bun 1.3.1. Both source and compiled binary passed all seven tests. Claude authored the bookshop demo through WSL interop. See [acceptance checks](../features/demo.feature). The agent supplies a reachable demo target and safe sample data. Initial distribution targets Linux x64 including WSL.
+Verified on Ubuntu WSL x64 with Bun 1.3.1. Both source and compiled binary passed the original seven tests before AC8 and AC9. The additional help and install test passed on both builds (33 assertions). A WSL filesystem error interrupted the full rerun. Claude authored the bookshop demo through WSL interop. See [acceptance checks](../features/demo.feature). The agent supplies a reachable demo target and safe sample data. Initial distribution targets Linux x64 including WSL.
 
 ## Record a demonstration · Must have
 
@@ -21,3 +21,8 @@ The steps DSL keeps browser actions portable across engines. Playwright handles 
 
 
 7. A custom line-oriented DSL in the TypeScript default export drives all browser steps. The public script uses semantic targets, CSS and API commands without a browser library. Parse before launch and identify invalid lines. Playwright is the first adapter. A later WebView adapter must be able to implement the same commands.
+
+## Discover and install
+
+8. Offline help explains recording, DSL syntax, Scalar and skill installation from both source and standalone builds.
+9. Install the bundled skill for Claude Code, Codex, Gemini CLI or Copilot at user or project scope, or into an explicit skills directory. Preview paths without writing. Reinstalling identical content succeeds. Preserve modified files unless explicitly forced. Never follow an existing destination file symlink.

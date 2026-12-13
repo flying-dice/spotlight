@@ -108,11 +108,82 @@ async function record(input: string, output?: string) {
   }
 }
 
-const [input, output] = Bun.argv.slice(2)
+import skill from "./skills/demoscript/SKILL.md" with { type: "text" }
+import { homedir } from "node:os"
+import { mkdirSync, lstatSync, readFileSync, writeFileSync, renameSync } from "node:fs"
+
+const destinations = new Map([
+  ["codex", ".agents"],
+  ["claude", ".claude"],
+  ["gemini", ".gemini"],
+  ["copilot", ".copilot"],
+])
+
+const usage = `DemoScript — record a browser or Scalar API walkthrough
+  demoscript my-demo.ts [output.webm]
+  demoscript install-skill TOOL [--project] [--dry-run] [--force]
+  demoscript install-skill --dir PATH [--dry-run] [--force]
+  demoscript help | -h | --help
+
+Tool        User (default)         Project (--project)
+codex       ~/.agents/skills       .agents/skills
+claude      ~/.claude/skills       .claude/skills
+gemini      ~/.gemini/skills       .gemini/skills
+copilot     ~/.copilot/skills      .github/skills
+
+The installer adds demoscript/SKILL.md to the selected skills directory.
+--project uses the current directory. --dir specifies a custom skills root.
+Preview with --dry-run. Use --force only to replace an edited skill.
+Example: bunx github:flying-dice/demoscript install-skill claude --project`
+
+function installSkill(args: string[]) {
+  const flags = new Set(args.filter((arg) => ["--project", "--dry-run", "--force"].includes(arg)))
+  const [tool, path, ...rest] = args.filter((arg) => !flags.has(arg))
+  let base: string
+  if (tool === "--dir" && path && !path.startsWith("-") && !flags.has("--project") && !rest.length) {
+    base = resolve(path)
+  } else {
+    const name = destinations.get(tool)
+    if (!name || path !== undefined || rest.length) throw Error(usage)
+    const project = flags.has("--project")
+    base = join(
+      project ? process.cwd() : homedir(),
+      project && tool === "copilot" ? ".github" : name,
+      "skills",
+    )
+  }
+  const dir = join(base, "demoscript")
+  const target = join(dir, "SKILL.md")
+  if (flags.has("--dry-run")) return console.log("Destination:", target)
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())
+    throw Error("Refusing linked directory " + dir)
+  mkdirSync(dir, { recursive: true })
+  const existing = lstatSync(target, { throwIfNoEntry: false })
+  if (existing) {
+    if (!existing.isFile()) throw Error("Refusing non-regular file " + target)
+    if (readFileSync(target, "utf8") === skill) return console.log("Already installed:", target)
+    if (!flags.has("--force")) throw Error("Local skill differs. Use --force to replace " + target)
+    const temp = join(dir, ".skill-" + crypto.randomUUID())
+    writeFileSync(temp, skill, { flag: "wx" })
+    try {
+      renameSync(temp, target)
+    } finally {
+      rmSync(temp, { force: true })
+    }
+  } else writeFileSync(target, skill, { flag: "wx" })
+  console.log("Installed:", target)
+}
+
+const args = Bun.argv.slice(2)
+const [input, output] = args
 try {
   if (input === "--compile" && !embedded[browserFile]) await compile()
-  else if (input === "--help") console.log("Usage: demoscript my-demo.ts [output.webm]")
-  else if (!input || Bun.argv.length > 4) throw Error("Usage: demoscript my-demo.ts [output.webm]")
+  else if (["help", "--help", "-h"].includes(input))
+    console.log(usage + "\n\n" + skill.replace(/^---[\s\S]*?\n---\s*/, ""))
+  else if (input === "install-skill") {
+    if (["--help", "-h"].includes(output)) console.log(usage)
+    else installSkill(args.slice(1))
+  } else if (!input || input.startsWith("-") || args.length > 2) throw Error(usage)
   else await record(input, output)
 } catch (error) {
   console.error(error)

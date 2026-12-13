@@ -27,7 +27,28 @@ export default {
 }
 ```
 
-See [the agent skill](skills/demoscript/SKILL.md) for the command reference and target syntax. Copy the skills/demoscript folder to your agent's skills directory. Scripts export data for the interpreter and can optionally use dispose() to close a test fixture. The driver translates targets and actions to Playwright. A future driver can implement the same interface.
+See [the agent skill](skills/demoscript/SKILL.md) for the command reference and target syntax. Scripts export data for the interpreter and can optionally use dispose() to close a test fixture. The driver translates targets and actions to Playwright. A future driver can implement the same interface.
+
+## Bundled help and skill installer
+
+Run the same commands with the standalone binary by replacing `bunx github:flying-dice/demoscript` with `./dist/demoscript`. Help includes web and Scalar examples and the full command reference. Both commands work offline once the package or binary is available.
+
+```sh
+bunx github:flying-dice/demoscript --help
+bunx github:flying-dice/demoscript install-skill claude --dry-run
+bunx github:flying-dice/demoscript install-skill claude
+bunx github:flying-dice/demoscript install-skill codex --project
+bunx github:flying-dice/demoscript install-skill --dir ./other-agent/skills
+```
+
+| Tool | User default | Project (current directory) |
+| --- | --- | --- |
+| codex | ~/.agents/skills | .agents/skills |
+| claude | ~/.claude/skills | .claude/skills |
+| gemini | ~/.gemini/skills | .gemini/skills |
+| copilot | ~/.copilot/skills | .github/skills |
+
+Each command installs `demoscript/SKILL.md` under the selected directory. Repeat for other tools. Identical copies stay unchanged. Use `--force` to replace a modified copy. When running in WSL, user paths refer to the Linux home directory.
 
 ## Record a REST API
 

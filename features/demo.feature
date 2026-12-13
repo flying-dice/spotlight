@@ -42,3 +42,14 @@ Feature: Record a demonstration from a script
     Given a TypeScript demo with a target and steps containing an unknown command on line 2
     When I run the demo
     Then the diagnostic identifies line 2 and no video is created
+
+  @AC8
+  Scenario: Discover the language offline
+    When I run help without a browser or network
+    Then I see web and API instructions and skill installation commands
+
+  @AC9
+  Scenario: Install the skill safely
+    When I preview and install the skill for a selected tool and scope
+    Then only the chosen location receives the bundled SKILL.md
+    And a second install preserves edits unless I request replacement
