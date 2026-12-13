@@ -31,7 +31,7 @@ The last command records a self-contained example. Check `out/web.webm`, `out/ma
 2. Keep the CLI and recording logic in [spotlight.ts](spotlight.ts). A recording should work from both the TypeScript entry point and the compiled executable. Keep browser-specific objects out of the public callback API.
 3. Use local fixtures for tests. Bind temporary services to `127.0.0.1` on port `0` and stop them in `dispose()`. Wait for the result being demonstrated, then check it. See the [OpenAPI example](examples/books.ts).
 4. Update the [README](README.md), [examples](examples/) and [agent skill](skills/spotlight/SKILL.md) when their instructions change. The CLI embeds the skill in its help. The first TypeScript block in the README runs in the test suite.
-5. For a visible change, inspect the video and screenshots at 1440 × 1080. Check pointer alignment, caption placement, focus and the final result. Include only intentional, shareable samples in [media](media/).
+5. For a visible change, inspect the video and screenshots at 1440 × 1080 and with the [phone example](examples/phone.ts). Check pointer alignment, caption placement, focus and the final result. Include only intentional, shareable samples in [media](media/).
 
 ## Run the checks
 

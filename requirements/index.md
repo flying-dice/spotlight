@@ -57,6 +57,15 @@ As a presenter, I want viewers to follow one request and the exact value it retu
 25. Highlight one JSON row by JSON Pointer, even inside an array or when values repeat. Keep siblings in context, support zoom and screenshot, and clear the emphasis on demand.
 26. Keep requests within the configured HTTP(S) origin and base path. Do not follow redirects. Render untrusted payloads as text. Fail the demo on transport errors, invalid selection or missing required inputs.
 
+## Record a phone layout · Must have
+
+As a presenter, I want to record a web walkthrough at phone size so that viewers see the mobile layout and where I tap.
+
+29. Select width and height in CSS pixels, mobile touch emulation and device scale factor beside url. Reject invalid sizes before launch. Keep the 1440 × 1080 desktop default.
+30. Use the same emulation for interactive sign-in and recording. The page sees the chosen size, scale and touch input.
+31. Record the full portrait frame without letterboxing, clipping or stretching. The WebM matches the CSS size and PNGs carry the scale factor. Verify decoded frame corners.
+32. Show taps without a desktop cursor. Keep captions readable on narrow screens and allow top placement. Support screenshot-only mode and ship a runnable phone example.
+
 ## Get started and contribute · Must have
 
 As a first-time user, I want a self-contained recording I can run before connecting my own service.

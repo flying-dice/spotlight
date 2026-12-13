@@ -9,7 +9,7 @@
 
 Record a website, an API request or a terminal session from a short TypeScript file. Spotlight shows the cursor, clicks and keystrokes, adds captions and zooms in on the result. Run the same file again when your product changes.
 
-**Output** · Silent 1440 × 1080 (4:3) WebM video and PNG screenshots
+**Output** · Silent 1440 × 1080 (4:3) WebM video and PNG screenshots, or any [phone or tablet size](#record-on-a-phone)
 
 [Quickstart](#quickstart) · [Install](#install) · [Web](#record-a-website) · [API](#record-an-api) · [Terminal](#record-a-terminal) · [Agent skills](#agent-skills) · [Contributing](CONTRIBUTING.md)
 
@@ -126,6 +126,22 @@ Set `url` to your page and use the `run` callback from the [quickstart](#quickst
 | `await target.screenshot({ path: "detail.png" })` | Save a single element. |
 
 Set `video: false` alongside `run` to capture only screenshots. Pass `overlays: true` to include the pointer and captions. For PNG bytes without a file, use `await page.screenshot()`.
+
+### Record on a phone
+
+Add `viewport` beside `url` to record a portrait phone or tablet layout. The [phone example](examples/phone.ts) taps **Add** in a mobile shop and keeps its caption above the bottom tab bar.
+
+```ts
+viewport: { width: 402, height: 874, deviceScaleFactor: 3, mobile: true },
+```
+
+| Option | Values |
+| --- | --- |
+| `width`, `height` | Even integers from 240 to 3840, in CSS pixels. Default 1440 × 1080. |
+| `deviceScaleFactor` | 1 to 4. Default 1. |
+| `mobile` | `true` applies the page's viewport meta tag, reports touch input and turns clicks into taps. No cursor is drawn. |
+
+The video matches the CSS size and PNG screenshots are multiplied by the scale factor. The example writes a 402 × 874 WebM and a 1206 × 2622 PNG. Captions span narrow screens. Use `capture.caption(text, { placement: "top" })` to keep them clear of bottom navigation. Sign-in with `--interactive` uses the same viewport and touch input.
 
 ### Sign in before recording
 
