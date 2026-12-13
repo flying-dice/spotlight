@@ -297,7 +297,7 @@ const usage = `${accent("Spotlight", amber)} — ${accent("Web, API and terminal
   spotlight help | -h | --help
 
 Set viewport: { width, height, deviceScaleFactor, mobile } beside url for phone sizes.
-Use page.frameLocator("iframe").getByRole("button") to work inside an embedded app.
+Embedded apps: await page.frameLocator('iframe[title="Books"]').getByRole("button", { name: "Select" }).click()
 
 Tool        User (default)         Project (--project)
 codex       ~/.agents/skills       .agents/skills
@@ -385,11 +385,31 @@ async function controls(page: any, touch = false) {
       if (window === top) return illustrate(x, y, down)
       parent.postMessage({ channel, x, y, down }, '*')
     }
+    // Playwright selectors pierce open shadow roots. Match the same frames
+    // here and reuse the element while its browsing context is unchanged.
+    const frames = new WeakMap()
+    function findFrame(root, source) {
+      for (const frame of root.querySelectorAll('iframe,frame')) {
+        if (frame.contentWindow === source) return frame
+      }
+      for (const element of root.querySelectorAll('*')) {
+        if (!element.shadowRoot) continue
+        const match = findFrame(element.shadowRoot, source)
+        if (match) return match
+      }
+    }
     addEventListener('message', event => {
-      if (event.data?.channel !== channel || !event.source) return
+      if (event.data?.channel !== channel) return
+      // Consume only our private relay messages before application listeners.
+      event.stopImmediatePropagation()
+      if (!event.source) return
       const { x, y, down } = event.data
       if (!Number.isFinite(x) || !Number.isFinite(y) || typeof down !== 'boolean') return
-      const frame = Array.from(document.querySelectorAll('iframe,frame')).find(f => f.contentWindow === event.source)
+      let frame = frames.get(event.source)
+      if (!frame?.isConnected || frame.contentWindow !== event.source) {
+        frame = findFrame(document, event.source)
+        if (frame) frames.set(event.source, frame)
+      }
       if (!frame || !frame.offsetWidth || !frame.offsetHeight) return
       const bounds = frame.getBoundingClientRect(), style = getComputedStyle(frame)
       relay(
@@ -397,7 +417,7 @@ async function controls(page: any, touch = false) {
         bounds.top + (frame.clientTop + parseFloat(style.paddingTop) + y) * bounds.height / frame.offsetHeight,
         down,
       )
-    })
+    }, true)
     addEventListener('pointermove', e => relay(e.clientX, e.clientY, false), true)
     addEventListener('pointerdown', e => relay(e.clientX, e.clientY, true), true)
     if (window !== top) return

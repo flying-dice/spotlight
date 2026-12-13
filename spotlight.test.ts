@@ -783,41 +783,63 @@ test("phone scroll follows a tap into a nested panel", async () => {
   expect(result.status).toBe(0)
 }, 30000)
 
-// The iframe content starts at (44,184). The second button at (230,550)
-// scrolls up by 600 - 320 CSS pixels. Inspect the video throughout the clicks,
-// before a later caption could move a stuck pointer to the right place.
+// Check both the example's normal frame and a launcher with an open shadow root.
+const shadowLauncher = `<script>
+  const frame = document.querySelector("iframe")
+  const panel = document.createElement("div")
+  frame.before(panel)
+  const shadow = panel.attachShadow({ mode: "open" })
+  shadow.append(document.querySelector("style").cloneNode(true), frame)
+  document.querySelector("button").onclick = () => frame.hidden = false
+</script>`
+const hostMessages = `<script>
+  addEventListener("message", event => {
+    document.title = event.data === "ready" ? "Ready" : "Unexpected message"
+  }, true)
+  postMessage("ready", "*")
+</script>`
 for (const mobile of [false, true]) {
   test("embedded app shows " + (mobile ? "tap rings without a cursor" : "cursor and click rings"), async () => {
     const example = join(import.meta.dir, "examples/embedded.ts")
     const name = mobile ? "touch-frame" : "mouse-frame"
     await Bun.write(join(scratch, name + ".ts"), `
       import demo from ${JSON.stringify(example)}
-      export default { ...demo, viewport: { ...demo.viewport, mobile: ${mobile} } }
+      export default {
+        ...demo, viewport: { ...demo.viewport, mobile: ${mobile} },
+        url: demo.url + ${JSON.stringify(encodeURIComponent(mobile ? shadowLauncher : hostMessages))},
+        async run(context) {
+          await demo.run(context)
+          if (!${mobile} && await context.page.title() !== "Ready") throw Error("Host message interference")
+        },
+      }
     `)
     const result = await run(name + ".ts")
     expect(result.error).toBe("")
     expect(result.status).toBe(0)
     const marks = await decodeRecording(join(scratch, name + ".webm"), `
       const canvas = document.createElement("canvas")
-      canvas.width = canvas.height = 640
-      const g = canvas.getContext("2d", { willReadFrequently: true })
-      const targets = [[124,264], [274,454]]
+      const ctx = canvas.getContext("2d", { willReadFrequently: true })
+      // Match examples/embedded.ts: host inset, header and border, then the
+      // two button centers. The second scrolls up by the full overflow.
+      const frameOrigin = [40 + 4, 132 + 48 + 4]
+      const pick = [80, 80], save = [230, 550 - (600 - 320)]
+      const targets = [pick, save].map(([x, y]) => [frameOrigin[0] + x, frameOrigin[1] + y])
       const hits = targets.map(() => ({ ring: false, cursor: false }))
       video.onended = () => document.title = JSON.stringify(hits)
       function inspect() {
-        g.drawImage(video, 0, 0)
+        ctx.drawImage(video, 0, 0)
         targets.forEach(([x,y], i) => {
-          const data = g.getImageData(x-40, y-40, 80, 80).data
+          const data = ctx.getImageData(x-40, y-40, 80, 80).data
           let left = 0, right = 0, cyan = 0
           for (let p = 0; p < data.length; p += 4) {
             const dx = (p / 4) % 80 - 40, dy = Math.floor(p / 320) - 40
-            const r = data[p], green = data[p+1], b = data[p+2]
-            if (Math.abs(dy) < 7 && r > 125 && green > 80 && r > b + 65) {
+            const r = data[p], g = data[p+1], b = data[p+2]
+            if (Math.abs(dy) < 7 && r > 125 && g > 80 && r > b + 65) {
               if (dx < -8) left++
               if (dx > 8) right++
             }
             // Sample the arrow below the text to exclude blue fringes from video compression.
-            if (dx >= -4 && dx < 25 && dy >= 8 && dy < 32 && b > 145 && green > r+45 && b > r+70) cyan++
+            if (dx >= -4 && dx < 25 && dy >= 8 && dy < 32 && b > 145 && g > r+45 && b > r+70) cyan++
           }
           const ring = left >= 3 && right >= 3
           if (ring) hits[i].ring = true
@@ -825,7 +847,11 @@ for (const mobile of [false, true]) {
         })
         video.requestVideoFrameCallback(inspect)
       }
-      video.requestVideoFrameCallback(inspect)
+      video.requestVideoFrameCallback(() => {
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+        inspect()
+      })
       video.play().catch(error => document.title = "error " + error)
     `)
     expect(marks).toEqual([{ ring: true, cursor: !mobile }, { ring: true, cursor: !mobile }])

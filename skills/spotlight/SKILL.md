@@ -37,7 +37,7 @@ Use the injected Spotlight API. No browser imports are required. When the packag
 
 ## Embedded apps
 
-Open the app from its launcher and keep the host page in view. Use a unique CSS selector with frameLocator on a page, locator or frame. Query the controls inside the frame and verify the result there. Captions stay on the host page. Clicks show a ring at the control, including after scrolling and in mobile mode.
+Open the app from its launcher and keep the host page in view. Use a CSS selector that matches exactly one iframe. Call frameLocator on a page, locator or frame. Query the controls inside the frame and verify the result there. Captions stay on the host page. Clicks show a ring at the control, including after scrolling and in mobile mode.
 
 ```ts
 const books = page.frameLocator('iframe[title="Books"]')

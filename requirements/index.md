@@ -78,5 +78,7 @@ As a presenter, I want to record a web walkthrough at phone size so that viewers
 
 ## Record embedded apps · Must have
 
+As a presenter, I want to record an embedded app so that viewers see the launcher and the controls I use inside it.
+
 33. Locate an iframe from a page, locator or frame. Query its controls by role and test ID. Keep the host page, launcher and captions visible.
 34. Show pointer movement and click or tap rings at the controls in the recorded viewport, including after the frame scrolls. Verify both clicks in decoded video.

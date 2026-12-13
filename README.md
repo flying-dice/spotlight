@@ -155,7 +155,7 @@ await books.getByTestId("save").click()
 await books.getByText("Saved").waitFor()
 ```
 
-Choose one iframe per CSS selector. You can call `frameLocator()` on a page, a locator or another frame. Use `capture.caption()` for captions on the host page. The pointer and tap rings follow the controls inside the frame as it scrolls.
+Use a CSS selector that matches exactly one iframe. You can call `frameLocator()` on a page, a locator or another frame. Use `capture.caption()` for captions on the host page. The pointer and tap rings follow the controls inside the frame as it scrolls.
 
 ### Sign in before recording
 
