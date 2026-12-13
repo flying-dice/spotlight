@@ -2,7 +2,7 @@ include:
   - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.1.0
 
 # Placeholder: GitLab needs one ordinary job outside .pre/.post for Barricade to run.
-# Only checks the runtime image starts; real build/record checks live in GitHub native.yml.
+# Only checks the runtime image starts; real build/record checks live in .github/workflows/native.yml.
 smoke:
   stage: test
   image: node:24-bookworm-slim
