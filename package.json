@@ -1,6 +1,6 @@
 {
   "name": "spotlight",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Record web, HTTP, GraphQL, OpenAPI and terminal demos from TypeScript.",
   "license": "MIT",
   "bin": {

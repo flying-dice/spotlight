@@ -8,7 +8,7 @@ import { brotliDecompressSync } from "node:zlib"
 const embedded: Record<string, string> = {}
 import lightLogo from "./brand/light.jpg" with { type: "file" }
 import darkLogo from "./brand/dark.jpg" with { type: "file" }
-const VERSION = "0.2.0"
+const VERSION = "0.3.0"
 const amber = "#ffb53e"
 const cyan = "#4acaff"
 function accent(text: string, color: string) {
