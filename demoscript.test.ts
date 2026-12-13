@@ -4,9 +4,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 const scratch = mkdtempSync(join(tmpdir(), "recording-tests-"))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
-const cli = process.env.DEMOSCRIPT || join(import.meta.dir, "demoscript.ts")
+const launch = process.env.DEMOSCRIPT
+  ? [process.env.DEMOSCRIPT]
+  : [process.execPath, join(import.meta.dir, "demoscript.ts")]
 async function run(...args: string[]) {
-  const p = Bun.spawn([cli, ...args], { cwd: scratch, stderr: "pipe", stdout: "ignore" })
+  const p = Bun.spawn([...launch, ...args], { cwd: scratch, stderr: "pipe", stdout: "ignore" })
   const error = await new Response(p.stderr).text()
   return { status: await p.exited, error }
 }
@@ -63,9 +65,21 @@ test("DSL errors include the line number", async () => {
 
 test("offline help and safe skill installation", async () => {
   const invoke = (...args: string[]) =>
-    Bun.spawnSync([cli, ...args], { cwd: scratch, env: { ...process.env, HOME: scratch } })
+    Bun.spawnSync([...launch, ...args], {
+      cwd: scratch,
+      env: { ...process.env, HOME: scratch, USERPROFILE: scratch },
+    })
   const help = invoke("--help").stdout.toString()
-  for (const term of ["install-skill", "caption", "openapi", "scalar.request", "screenshot", "getByRole"])
+  for (const term of [
+    "install-skill",
+    "caption",
+    "openapi",
+    "scalar.request",
+    "screenshot",
+    "getByRole",
+    "capture.zoom",
+    "terminal.run",
+  ])
     expect(help).toContain(term)
   const expected = await Bun.file(join(import.meta.dir, "skills/demoscript/SKILL.md")).text()
   for (const [tool, dir] of [
@@ -95,7 +109,7 @@ test("offline help and safe skill installation", async () => {
   expect(invoke("install-skill", "unknown").exitCode).not.toBe(0)
   const fs = await import("node:fs")
   fs.unlinkSync(path)
-  fs.symlinkSync(join(scratch, "custom/demoscript/SKILL.md"), path)
+  fs.symlinkSync(join(scratch, "custom/demoscript"), path, process.platform === "win32" ? "junction" : "dir")
   expect(invoke(...args, "--force").exitCode).not.toBe(0)
 }, 30000)
 test("DOM callback captures full pages, viewport and elements", async () => {
@@ -106,7 +120,7 @@ test("DOM callback captures full pages, viewport and elements", async () => {
     async run({page,capture}){
       const form=page.locator("form")
       const field=form.getByLabel("Fruit")
-      await field.fill("Pear")
+      await capture.zoom(field,{duration:150}); await field.fill("Pear");await capture.resetZoom()
       if(await field.inputValue()!=="Pear")throw Error("wrong input")
       await form.getByRole("button",{name:"Save"}).click()
       await capture.caption("Saved")
@@ -142,4 +156,27 @@ test("screenshot only and ambiguous input", async () => {
   expect(existsSync(join(scratch, "still.webm"))).toBe(false)
   await Bun.write(join(scratch, "both.ts"), `export default {url:"about:blank",steps:"wait 1",run(){}}`)
   expect((await run("both.ts")).status).not.toBe(0)
+}, 30000)
+
+test("terminal input, correction, focus and PNG", async () => {
+  const result = await run(join(import.meta.dir, "examples/terminal.ts"))
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+  for (const name of ["terminal.png", "terminal.webm"])
+    expect(Bun.file(join(scratch, name)).size).toBeGreaterThan(5000)
+}, 90000)
+test("reject empty terminal command", async () => {
+  await Bun.write(join(scratch, "bad-terminal.ts"), "export default {terminal:{command:[]},async run(){}}")
+  expect((await run("bad-terminal.ts")).error).toContain("terminal.command")
+})
+test("terminal timeout closes session without a video", async () => {
+  const command = process.platform === "win32" ? ["cmd.exe", "/d", "/q"] : ["/bin/sh", "-i"]
+  await Bun.write(
+    join(scratch, "timeout.ts"),
+    `export default {terminal:{command:${JSON.stringify(command)}},async run({terminal}){await terminal.waitFor("absent text",100)}}`,
+  )
+  const result = await run("timeout.ts")
+  expect(result.status).not.toBe(0)
+  expect(result.error).toContain("Timed out waiting for terminal output")
+  expect(existsSync(join(scratch, "timeout.webm"))).toBe(false)
 }, 30000)

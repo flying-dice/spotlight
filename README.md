@@ -1,16 +1,16 @@
 # DemoScript
 
-Turn a short TypeScript file into a silent, captioned 1280 × 720 WebM. The same commands drive a website or a local Scalar API reference. Cursor travel, clicks, typing counts and keyboard shortcuts appear in the video.
+Turn a short TypeScript file into a silent, captioned 1280 × 720 WebM. The same commands drive websites, local Scalar API references and real interactive terminals. Cursor travel, clicks, typing counts and keyboard shortcuts appear in the video.
 
 ## Run
 
-On Linux x64 (including Ubuntu in WSL), install Bun and run this from the folder containing your script.
+On Windows x64, Linux x64 (including Ubuntu in WSL) or macOS (Intel and Apple Silicon), install Bun 1.4.5 or newer and run this from the folder containing your script.
 
 ```sh
 bunx github:flying-dice/demoscript my-demo.ts
 ```
 
-Bun fetches the package and its pinned dependencies on first use. Chromium, FFmpeg, Playwright and the Scalar browser bundle are included. Use a standard Linux desktop or WSL installation with Chromium system libraries and fonts. Allow several hundred MB of free space. A second argument sets the output path. Existing files are protected.
+Bun fetches the package and its pinned dependencies on first use. The package includes Playwright, Scalar and xterm.js. Linux x64 uses packaged Chromium and FFmpeg. On Windows and macOS the source CLI automatically fetches the matching browser and encoder into the Playwright cache on first recording or build. Internet access is required for that step. Use a standard Linux desktop or WSL installation with Chromium system libraries and fonts. Allow several hundred MB of free space. A second argument sets the output path. Existing files are protected.
 
 Save this as **my-demo.ts** for a first run with no external website.
 
@@ -71,6 +71,49 @@ bun install --frozen-lockfile
 ./demoscript.ts examples/books.ts
 ```
 
+## Focus the recording
+
+```ts
+await capture.zoom(page.getByRole("textbox"), {
+  scale: 2, duration: 550, dim: 0.5, padding: 16
+})
+await page.getByRole("textbox").fill("Oranges")
+await capture.wait(700)
+await capture.resetZoom()
+```
+
+Start wide. Focus a locator or viewport rectangle { x, y, width, height } in CSS pixels. Scale is a maximum and the target stays in view. Set dim to 0 for zoom alone or scale to 1 for a spotlight alone. Duration is milliseconds. Leave the focus in place until the result is clear, then reset before navigation, scrolling or full-page screenshots. The spotlight is visual. It does not trap keyboard focus or prevent interaction. Captured PNGs retain the focus effect.
+
+## Terminal
+
+```ts
+export default {
+  terminal: {
+    command: process.platform === "win32"
+      ? ["cmd.exe", "/d", "/q", "/k", "prompt $G$S"]
+      : ["/bin/sh", "-i"],
+    env: { PS1: "> ", ENV: "" },
+    title: "Command line"
+  },
+  async run({ terminal, capture }) {
+    await capture.caption("Print a message")
+    await terminal.run("echo Hello")
+    await terminal.waitFor(/^Hello\s*$/m)
+    const line = (await terminal.text()).split("\n").findIndex(x => x.trim() === "Hello") + 1
+    await capture.zoom({ ...terminal.rows(line, line), width: 220 })
+    await capture.screenshot("hello.png")
+    await capture.wait(900)
+    await capture.resetZoom()
+  }
+}
+```
+
+Use an executable and arguments in terminal.command. Optional cwd and env configure the child. Select an actual shell if the demo uses shell syntax. terminal.type(text) enters input, terminal.press("Enter") sends a key, and terminal.run(text) does both. Wait for distinctive output with terminal.waitFor(stringOrRegex, timeoutMs). Match a line of output, since the echoed command can contain the same text. terminal.text() reads the visible screen. terminal.rows(first,last) returns a rectangle for 1-based inclusive rows 1–22. Start the CLI itself with terminal.command to record a full-screen interactive program.
+
+Use Bun 1.4.5 or newer or a current standalone build. Commands run locally with the agent's permissions and inherited environment. Use a clean working directory. Never enter credentials or display secret environment values. No audio is recorded.
+
+See [the interactive terminal demo](examples/terminal.ts) for a correction with Backspace. DemoScript uses Bun.Terminal with ConPTY on Windows and a POSIX PTY on Linux and macOS. It renders the session in a 94-column, 22-row xterm.js viewport.
+
 ## Build and verify
 
 ```sh
@@ -80,6 +123,6 @@ DEMOSCRIPT="$PWD/dist/demoscript" bun test
 ./dist/demoscript my-demo.ts output.webm
 ```
 
-The Linux binary bundles Bun and the runtime assets. It unpacks into a private temporary directory on each run. That filesystem must allow execution. No package installation or browser download is needed on the destination machine. Third-party components retain their respective licenses. Check their redistribution terms before sharing a compiled build.
+Build on the target operating system and architecture. On Windows use `bun demoscript.ts` for source scripts and `dist\demoscript.exe` for the binary. The native binary bundles Bun and the runtime assets. It unpacks into a private temporary directory on each run. That filesystem must allow execution. No package installation or browser download is needed on the destination machine. Third-party components retain their respective licenses. Check their redistribution terms before sharing a compiled build.
 
 Only run trusted TypeScript and trusted sites. Scripts execute locally with your account's permissions. The browser is automated in headless mode. Use isolated test data and review the recording before sharing it. Page contents, including field values and API responses, remain visible. Browser chrome, other tabs, audio and OS dialogs are outside the recording. A page navigation clears captions. Use the provided page and locator methods for illustrated actions.

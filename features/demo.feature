@@ -69,3 +69,7 @@ Feature: Record a demonstration from a script
   Scenario: Illustrate an API response
     When the callback opens a Scalar operation and sends a request
     Then it can locate and capture the returned value
+  @AC14
+  Scenario: Build a standalone recorder on each native host
+    When I build the CLI and run the same native acceptance tests without downloading browser assets at runtime
+    Then web, API and terminal videos, focus and screenshots work on that host

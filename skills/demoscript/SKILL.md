@@ -1,9 +1,9 @@
 ---
 name: demoscript
-description: Record captioned website and REST API walkthroughs, interact with page elements, take PNG screenshots, author OpenAPI specs and demonstrate requests in local Scalar.
+description: Record captioned website, terminal and REST API walkthroughs with focus zoom, interact with page elements, take PNG screenshots, author OpenAPI specs and demonstrate requests in local Scalar.
 ---
 
-Write one trusted my-demo.ts with a default export. Run on Linux x64 or WSL with Bun. Use fresh paths for each take.
+Write one trusted my-demo.ts with a default export. Run on Windows x64, Linux x64, WSL or macOS with Bun 1.4.5 or newer. Use fresh paths for each take.
 
     bunx github:flying-dice/demoscript my-demo.ts
     demoscript my-demo.ts walkthrough.webm
@@ -57,3 +57,44 @@ async function run({ page, capture, scalar }) {
 Use scalar.request() for the first operation or pass a unique path. Fill parameters through locators before sending. Check a real response distinct from the example. Use only authorized requests and disposable data. Inspect recordings and PNGs for legibility and private information. Report paths, fixtures and limitations.
 
 Legacy scripts can still provide a steps string instead of run. Never combine both.
+
+## Focus the recording
+
+```ts
+await capture.zoom(page.getByRole("textbox"), {
+  scale: 2, duration: 550, dim: 0.5, padding: 16
+})
+await page.getByRole("textbox").fill("Oranges")
+await capture.wait(700)
+await capture.resetZoom()
+```
+
+Start wide. Focus a locator or viewport rectangle { x, y, width, height } in CSS pixels. Scale is a maximum and the target stays in view. Set dim to 0 for zoom alone or scale to 1 for a spotlight alone. Duration is milliseconds. Leave the focus in place until the result is clear, then reset before navigation, scrolling or full-page screenshots. The spotlight is visual. It does not trap keyboard focus or prevent interaction. Captured PNGs retain the focus effect.
+
+## Terminal
+
+```ts
+export default {
+  terminal: {
+    command: process.platform === "win32"
+      ? ["cmd.exe", "/d", "/q", "/k", "prompt $G$S"]
+      : ["/bin/sh", "-i"],
+    env: { PS1: "> ", ENV: "" },
+    title: "Command line"
+  },
+  async run({ terminal, capture }) {
+    await capture.caption("Print a message")
+    await terminal.run("echo Hello")
+    await terminal.waitFor(/^Hello\s*$/m)
+    const line = (await terminal.text()).split("\n").findIndex(x => x.trim() === "Hello") + 1
+    await capture.zoom({ ...terminal.rows(line, line), width: 220 })
+    await capture.screenshot("hello.png")
+    await capture.wait(900)
+    await capture.resetZoom()
+  }
+}
+```
+
+Use an executable and arguments in terminal.command. Optional cwd and env configure the child. Select an actual shell if the demo uses shell syntax. terminal.type(text) enters input, terminal.press("Enter") sends a key, and terminal.run(text) does both. Wait for distinctive output with terminal.waitFor(stringOrRegex, timeoutMs). Match a line of output, since the echoed command can contain the same text. terminal.text() reads the visible screen. terminal.rows(first,last) returns a rectangle for 1-based inclusive rows 1–22. Start the CLI itself with terminal.command to record a full-screen interactive program.
+
+Use Bun 1.4.5 or newer or a current standalone build. Commands run locally with the agent's permissions and inherited environment. Use a clean working directory. Never enter credentials or display secret environment values. No audio is recorded.

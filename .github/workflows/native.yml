@@ -1,0 +1,31 @@
+name: Native recording
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  record:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun test
+      - name: Exercise the standalone recorder
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export DEMOSCRIPT="$(cygpath -w "$PWD/dist/demoscript.exe")"
+          else
+            export DEMOSCRIPT="$PWD/dist/demoscript"
+          fi
+          bun test

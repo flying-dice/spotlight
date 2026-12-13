@@ -1,6 +1,6 @@
 {
   "name": "demoscript",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "bin": {
     "demoscript": "./demoscript.ts"
   },
@@ -9,9 +9,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@ffmpeg-installer/linux-x64": "4.1.0",
     "@scalar/api-reference": "1.88.0",
-    "@sparticuz/chromium": "158.0.1",
+    "@xterm/xterm": "6.0.0",
     "playwright-core": "1.66.0"
   },
   "files": [
@@ -20,5 +19,12 @@
     "skills",
     "README.md"
   ],
-  "types": "./demoscript.ts"
+  "types": "./demoscript.ts",
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "optionalDependencies": {
+    "@ffmpeg-installer/linux-x64": "4.1.0",
+    "@sparticuz/chromium": "158.0.1"
+  }
 }

@@ -1,6 +1,6 @@
 # demo-script
 
-Verified on Ubuntu WSL x64 with Bun 1.3.1. Source and compiled binary each passed all 10 tests and 72 assertions, including both script formats, Scalar requests and PNG captures. See [acceptance checks](../features/demo.feature).
+Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries passed all 13 tests on each. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
 
 ## Record a demonstration · Must have
 
@@ -32,3 +32,6 @@ The steps DSL keeps browser actions portable across engines. Playwright handles 
 10. Prefer an async run({page, capture, scalar}) callback. Chain semantic and CSS locators, read DOM state, branch, wait and interact with visible input cues. Both web and API scripts use the same browser-independent surface. Criterion 7 remains supported for legacy scripts. Reject ambiguous scripts before launch.
 11. Capture viewport, full-page and element PNGs at chosen moments, optionally without recording a video. Return PNG bytes, resolve relative paths beside the output, preserve existing files and allow clean frames without input overlays.
 12. Provide examples, bundled help, skill guidance and public types for the API. Demonstrate a live Scalar response and preserve legacy recording.
+13. Author can smoothly zoom to a locator or viewport rectangle, dim surrounding content to focus attention, interact while zoomed and restore framing. Preserve captions and pointer alignment. Verify frames and element clicks.
+14. Linux x64, Windows x64 and macOS (Intel and Apple Silicon) use native browser and encoder assets automatically. A build of the standalone binary on a supported host bundles assets for that host. Run native suites where possible and add CI per platform.
+15. A terminal demo runs a real PTY with an argv command in a local xterm.js screen. Demonstrate typing, special keys, waiting for text, capture PNG/video, focus terminal rows, and clean up on error. Use the same page, capture, driver and recording machinery. Reject unsupported input. Use Bun.Terminal.

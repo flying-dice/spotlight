@@ -11,17 +11,47 @@ const browserFile = "@sparticuz/chromium/bin/chromium.br"
 const scalarFile = "@scalar/api-reference/dist/browser/standalone.js"
 const encoder = "@ffmpeg-installer/linux-x64/ffmpeg"
 
+const linuxBundle = process.platform === "linux" && process.arch === "x64"
+const termJs = "@xterm/xterm/lib/xterm.js"
+const termCss = "@xterm/xterm/css/xterm.css"
+const bundled = !!embedded[scalarFile]
+const normalize = (value: string) => value.replaceAll("\\", "/")
+
+// Playwright's pinned registry selects the native shell and video encoder for this host.
+async function nativeTools(pw: string) {
+  const {
+    registry: { registry },
+  } = require(join(pw, "lib", "coreBundle.js"))
+  const tools = ["chromium-headless-shell", "ffmpeg"].map((name) => registry.findExecutable(name))
+  if (!tools.every((tool) => tool?.executablePath()))
+    throw Error("Unsupported recording platform: " + process.platform + " " + process.arch)
+  if (!tools.every((tool) => existsSync(tool.executablePath()))) {
+    if (bundled) throw Error("Native assets missing from this build")
+    await registry.install(tools, false)
+  }
+  return tools
+}
+
 async function compile() {
-  const files = [browserFile, scalarFile, encoder]
-  for await (const file of new Bun.Glob("playwright-core/**/*").scan({
-    cwd: join(root, "node_modules"),
-    onlyFiles: true,
-  }))
-    files.push(file)
-  const imports = files.map(
-    (file, i) => `import asset${i} from "./node_modules/${file}" with { type: "file" }`,
+  const assets = new Map<string, string>()
+  const modules = join(root, "node_modules")
+  const common = [scalarFile, termJs, termCss]
+  if (linuxBundle) common.push(browserFile, encoder)
+  for (const name of common) assets.set(name, join(modules, name))
+  async function tree(dir: string, prefix: string) {
+    for await (const file of new Bun.Glob("**/*").scan({ cwd: dir, onlyFiles: true, dot: true }))
+      assets.set(prefix + "/" + normalize(file), join(dir, file))
+  }
+  const pw = join(modules, "playwright-core")
+  await tree(pw, "playwright-core")
+  if (!linuxBundle) {
+    for (const tool of await nativeTools(pw)) await tree(tool.directory, "native/" + basename(tool.directory))
+  }
+  const imports = Array.from(
+    assets.values(),
+    (path, i) => `import asset${i} from ${JSON.stringify(normalize(path))} with { type: "file" }`,
   )
-  const entries = files.map((file, i) => JSON.stringify(file) + ":asset" + i)
+  const entries = Array.from(assets.keys(), (name, i) => JSON.stringify(name) + ":asset" + i)
   const source = await Bun.file(import.meta.path).text()
   const temp = join(root, ".bundle-" + crypto.randomUUID() + ".ts")
   try {
@@ -48,41 +78,58 @@ async function record(input: string, output?: string) {
   if (!existsSync(script)) throw Error("Missing demo script " + script)
 
   const work = mkdtempSync(join(tmpdir(), "demoscript-"))
-  let browser, site, demo, verifyApi
+  let browser, site, demo, verifyApi, session, context
   try {
     demo = (await import(script)).default
-    if (!demo || !!demo.url === !!demo.openapi)
-      throw Error("Export a default object with one target (url or openapi) and async run({page, capture})")
+    if (!demo || [demo.url, demo.openapi, demo.terminal].filter(Boolean).length !== 1)
+      throw Error(
+        "Export a default object with one target (url, openapi or terminal) and async run({page, capture})",
+      )
     if (demo.run !== undefined && (typeof demo.run !== "function" || demo.steps !== undefined))
       throw Error("Supply either async run or legacy steps")
+    if (demo.terminal) {
+      validateTerminal(demo.terminal)
+      if (typeof Bun.Terminal !== "function") throw Error("Terminal demos require Bun 1.4.5 or later")
+      if (!demo.run) throw Error("Terminal demos require async run")
+    }
     const play = demo.run === undefined ? parse(demo.steps, !!demo.openapi) : undefined
     const videoEnabled = demo.video !== false
     if (videoEnabled && existsSync(destination)) throw Error("Output already exists: " + destination)
     if (videoEnabled) mkdirSync(dirname(destination), { recursive: true })
-    const modules = embedded[browserFile]
+    const modules = bundled
       ? work
       : dirname(dirname(require.resolve("playwright-core/package.json", { paths: [root] })))
     const asset = (file: string) => Bun.file(embedded[file] ?? join(modules, file))
-    let pw = join(modules, "playwright-core")
-    if (embedded[browserFile]) {
-      pw = join(work, "playwright-core")
-      for (const [name, path] of Object.entries(embedded))
-        if (name.startsWith("playwright-core/")) await Bun.write(join(work, name), Bun.file(path))
+    const pw = join(modules, "playwright-core")
+    if (bundled) {
+      for (const [name, path] of Object.entries(embedded)) {
+        if (name.startsWith("playwright-core/") || name.startsWith("native/"))
+          await Bun.write(join(work, name), Bun.file(path))
+      }
     }
-    const revision = (await Bun.file(join(pw, "browsers.json")).json()).browsers.find(
-      (b: any) => b.name === "ffmpeg",
-    ).revision
-    process.env.PLAYWRIGHT_BROWSERS_PATH = work
-    const ff = join(work, "ffmpeg-" + revision, "ffmpeg-linux")
-    const chrome = join(work, "chromium")
-    await Bun.write(ff, asset(encoder))
-    await Bun.write(chrome, brotliDecompressSync(await asset(browserFile).arrayBuffer()))
-    chmodSync(chrome, 0o700)
-    chmodSync(ff, 0o700)
+    let chrome: string
+    if (linuxBundle) {
+      const revision = (await Bun.file(join(pw, "browsers.json")).json()).browsers.find(
+        (b: any) => b.name === "ffmpeg",
+      ).revision
+      process.env.PLAYWRIGHT_BROWSERS_PATH = work
+      const ff = join(work, "ffmpeg-" + revision, "ffmpeg-linux")
+      chrome = join(work, "chromium")
+      await Bun.write(ff, asset(encoder))
+      await Bun.write(chrome, brotliDecompressSync(await asset(browserFile).arrayBuffer()))
+      chmodSync(chrome, 0o700)
+      chmodSync(ff, 0o700)
+    } else {
+      if (bundled) process.env.PLAYWRIGHT_BROWSERS_PATH = join(work, "native")
+      const tools = await nativeTools(pw)
+      chrome = tools[0].executablePath()
+      if (bundled && process.platform !== "win32")
+        for (const tool of tools) chmodSync(tool.executablePath(), 0o700)
+    }
     const { chromium } = require(pw)
     browser = await chromium.launch({ executablePath: chrome, args: ["--disable-gpu"] })
     const size = { width: 1280, height: 720 }
-    const context = await browser.newContext({
+    context = await browser.newContext({
       viewport: size,
       recordVideo: videoEnabled ? { dir: work, size } : undefined,
     })
@@ -93,16 +140,34 @@ async function record(input: string, output?: string) {
       site = scalarSite(demo.openapi, new Uint8Array(await asset(scalarFile).arrayBuffer()))
       verifyApi = await routeApi(page, demo.openapi, site.url.href)
     }
-    await page.goto(site?.url.href ?? demo.url, { waitUntil: "domcontentloaded" })
+    if (demo.terminal)
+      session = await openTerminal(
+        page,
+        helpers,
+        demo.terminal,
+        await asset(termJs).text(),
+        await asset(termCss).text(),
+      )
+    else await page.goto(site?.url.href ?? demo.url, { waitUntil: "domcontentloaded" })
     if (site) await page.locator("#app h1").first().waitFor()
     if (videoEnabled) await helpers.wait(800)
     const driver = playwrightDriver(page, helpers)
     if (play) await play(driver)
-    else await demo.run(domAdapter(page, helpers, driver, destination, !!demo.openapi))
+    else
+      await demo.run({
+        ...domAdapter(page, helpers, driver, destination, !!demo.openapi),
+        terminal: session?.terminal,
+      })
     if (videoEnabled) await helpers.wait(1500)
     verifyApi?.()
+    if (session) {
+      const closing = session
+      session = undefined
+      await closing.close()
+    }
     const video = page.video()
     await context.close()
+    context = undefined
     if (!videoEnabled) return
     const path = await video.path()
     if (!(await Bun.file(path).size)) throw Error("Empty recording")
@@ -111,10 +176,35 @@ async function record(input: string, output?: string) {
   } finally {
     site?.stop(true)
     try {
-      await browser?.close()
+      try {
+        await session?.close()
+      } finally {
+        try {
+          await context?.close()
+        } finally {
+          await browser?.close()
+        }
+      }
     } finally {
-      rmSync(work, { recursive: true, force: true })
-      await demo?.dispose?.()
+      try {
+        // Windows can hold handles briefly after Chromium and its encoder exit.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            rmSync(work, { recursive: true, force: true })
+            break
+          } catch (error: any) {
+            if (
+              process.platform !== "win32" ||
+              attempt >= 8 ||
+              !["EPERM", "EBUSY", "ENOTEMPTY", "EACCES"].includes(error.code)
+            )
+              throw error
+            await Bun.sleep(125 * (attempt + 1))
+          }
+        }
+      } finally {
+        await demo?.dispose?.()
+      }
     }
   }
 }
@@ -188,7 +278,7 @@ function installSkill(args: string[]) {
 const args = Bun.argv.slice(2)
 const [input, output] = args
 try {
-  if (input === "--compile" && !embedded[browserFile]) await compile()
+  if (input === "--compile" && !bundled) await compile()
   else if (["help", "--help", "-h"].includes(input))
     console.log(usage + "\n\n" + skill.replace(/^---[\s\S]*?\n---\s*/, ""))
   else if (input === "install-skill") {
@@ -198,7 +288,7 @@ try {
   else await record(input, output)
 } catch (error) {
   console.error(error)
-  process.exitCode = 1
+  process.exit(1)
 }
 
 // Playwright is loaded at runtime by the standalone recorder.
@@ -230,7 +320,7 @@ async function controls(page: any) {
     let timeout
     function position(x, y) {
       pointer.style.transform = 'translate('+x+'px,'+y+'px)'
-      if (!host.isConnected && document.documentElement) document.documentElement.append(host)
+      if (!host.isConnected && document.documentElement) {document.documentElement.append(host);lift()}
     }
     function lift() {
       if (!host.isConnected) return
@@ -554,18 +644,26 @@ export interface DemoPage extends Queries {
 export interface DemoContext {
   page: DemoPage
   capture: {
+    zoom(target: DemoLocator | ZoomRect, options?: ZoomOptions): Promise<void>
+    resetZoom(): Promise<void>
     caption(text: string): Promise<void>
     wait(ms: number): Promise<void>
     screenshot(path: string, options?: Omit<ScreenshotOptions, "path">): Promise<Uint8Array>
   }
   scalar: { request(operation?: string): Promise<void>; send(): Promise<void> }
 }
-export type Demo = ({ url: string; openapi?: never } | { openapi: object; url?: never }) & {
-  video?: boolean
-  run(context: DemoContext): Promise<void>
-  dispose?(): void | Promise<void>
-}
-
+export type Demo = { video?: boolean; dispose?(): void | Promise<void> } & (
+  | (({ url: string; openapi?: never } | { openapi: object; url?: never }) & {
+      terminal?: never
+      run(context: DemoContext): Promise<void>
+    })
+  | {
+      terminal: TerminalConfig
+      url?: never
+      openapi?: never
+      run(context: DemoContext & { terminal: DemoTerminal }): Promise<void>
+    }
+)
 function domAdapter(
   browserPage: any,
   h: Awaited<ReturnType<typeof controls>>,
@@ -662,6 +760,7 @@ function domAdapter(
       scroll: h.scroll,
     },
     capture: {
+      ...camera(browserPage, handles),
       caption: h.caption,
       wait: h.wait,
       screenshot: (path, options) => shot(browserPage, { ...options, path }),
@@ -675,6 +774,310 @@ function domAdapter(
         requireScalar()
         await driver.send()
       },
+    },
+  }
+}
+
+export type ZoomOptions = { scale?: number; duration?: number; dim?: number; padding?: number }
+type ZoomRect = { x: number; y: number; width: number; height: number }
+
+// The browser adapter is loaded dynamically, like the handles in controls().
+function camera(page: any, handles: WeakMap<DemoLocator, any>) {
+  const resetZoom = async () => {
+    await page.evaluate(() => (window as Window & { demoResetZoom?: () => Promise<void> }).demoResetZoom?.())
+  }
+
+  async function zoom(target: DemoLocator | ZoomRect, options: ZoomOptions = {}) {
+    const { scale = 2.5, duration = 550, dim = 0.48, padding = 12 } = options
+    if (
+      ![scale, duration, dim, padding].every(Number.isFinite) ||
+      scale < 1 ||
+      duration < 0 ||
+      dim < 0 ||
+      dim > 1 ||
+      padding < 0
+    )
+      throw RangeError("Zoom requires scale >= 1, nonnegative duration and padding, and dim between 0 and 1")
+
+    await resetZoom()
+    let rect: ZoomRect
+    if ("x" in target) {
+      rect = target
+    } else {
+      const element = handles.get(target)
+      if (!element) throw TypeError("Zoom target must belong to this page")
+      await element.scrollIntoViewIfNeeded()
+      rect = await element.boundingBox()
+    }
+    if (
+      !rect ||
+      ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+      rect.width <= 0 ||
+      rect.height <= 0
+    )
+      throw RangeError("Zoom requires a visible target or finite rectangle with positive width and height")
+
+    await page.evaluate(
+      ({ rect, scale, duration, dim, padding }: Required<ZoomOptions> & { rect: ZoomRect }) => {
+        // Top-layer dialogs escape transforms on the document root.
+        const surface = Array.from(document.querySelectorAll(":modal")).pop() ?? document.documentElement
+        const bounds = surface.getBoundingClientRect()
+        const origin = getComputedStyle(surface).transformOrigin.split(" ").map(parseFloat)
+        const ox = bounds.left + (origin[0] ?? 0),
+          oy = bounds.top + (origin[1] ?? 0)
+        const cx = rect.x + rect.width / 2,
+          cy = rect.y + rect.height / 2
+        const w = rect.width + padding * 2,
+          h = rect.height + padding * 2
+        const factor = Math.max(1, Math.min(scale, innerWidth / w, innerHeight / h))
+        // Keep the viewport filled when the focus is near an edge.
+        const pan = (center: number, size: number) =>
+          Math.max(size * (1 - factor), Math.min(0, size / 2 - center * factor))
+        const dx = pan(cx, innerWidth),
+          dy = pan(cy, innerHeight)
+        const shade = document.createElement("div")
+        shade.popover = "manual"
+        shade.setAttribute("aria-hidden", "true")
+        shade.style.cssText =
+          "all:initial;position:fixed;inset:auto;margin:0;pointer-events:none;border-radius:8px"
+        document.documentElement.append(shade)
+        shade.showPopover()
+        const cues = document.querySelector<HTMLElement>("[data-demoscript-overlay]:popover-open")
+        cues?.hidePopover()
+        cues?.showPopover()
+
+        // Cancelling these animations restores the application's own styles.
+        const timing: KeyframeAnimationOptions = {
+          duration: duration || 1,
+          easing: "ease-in-out",
+          fill: "both",
+        }
+        const frame = (s: number, x: number, y: number, alpha: number) => ({
+          left: (rect.x - padding) * s + x + "px",
+          top: (rect.y - padding) * s + y + "px",
+          width: w * s + "px",
+          height: h * s + "px",
+          boxShadow: "0 0 0 200vmax rgba(0,0,0," + alpha + ")",
+        })
+        const motion = surface.animate(
+          [
+            { scale: "1", translate: "0px 0px" },
+            {
+              scale: String(factor),
+              translate: dx + (factor - 1) * ox + "px " + (dy + (factor - 1) * oy) + "px",
+            },
+          ],
+          timing,
+        )
+        const light = shade.animate([frame(1, 0, 0, 0), frame(factor, dx, dy, dim)], timing)
+        const effects = [motion, light]
+        const state = window as Window & { demoResetZoom?: () => Promise<void> }
+        state.demoResetZoom = async () => {
+          delete state.demoResetZoom
+          if (duration && surface.isConnected) {
+            for (const effect of effects) effect.reverse()
+            await Promise.all(effects.map((effect) => effect.finished))
+          }
+          for (const effect of effects) effect.cancel()
+          shade.remove()
+        }
+        if (!duration) for (const effect of effects) effect.finish()
+        return Promise.all(effects.map((effect) => effect.finished)).then(() => undefined)
+      },
+      { rect, scale, duration, dim, padding },
+    )
+  }
+  return { zoom, resetZoom }
+}
+
+export interface TerminalConfig {
+  command: string[]
+  cwd?: string
+  env?: Record<string, string>
+  title?: string
+}
+
+export interface DemoTerminal {
+  type(text: string): Promise<void>
+  press(key: string): Promise<void>
+  run(command: string): Promise<void>
+  waitFor(text: string | RegExp, timeout?: number): Promise<void>
+  text(): Promise<string>
+  rows(first: number, last: number): { x: number; y: number; width: number; height: number }
+}
+
+function validateTerminal(config: TerminalConfig) {
+  const valid = (value: unknown) => typeof value === "string" && !value.includes("\0")
+  if (!Array.isArray(config?.command) || !config.command[0] || !config.command.every(valid))
+    throw TypeError("terminal.command must be a non-empty array of strings starting with an executable")
+  if (config.cwd !== undefined && (!valid(config.cwd) || !config.cwd))
+    throw TypeError("terminal.cwd must be a non-empty path")
+  if (config.title !== undefined && !valid(config.title)) throw TypeError("terminal.title must be text")
+  const env = config.env
+  if (
+    env !== undefined &&
+    (!env ||
+      typeof env !== "object" ||
+      Array.isArray(env) ||
+      Object.entries(env).some(([k, v]) => !k || k.includes("=") || !valid(k) || !valid(v)))
+  )
+    throw TypeError("terminal.env must map environment variable names to strings")
+}
+
+// Playwright is loaded dynamically from disk in the standalone recorder.
+async function openTerminal(
+  page: any,
+  helpers: Awaited<ReturnType<typeof controls>>,
+  config: TerminalConfig,
+  js: string,
+  css: string,
+): Promise<{ terminal: DemoTerminal; close(): Promise<void> }> {
+  validateTerminal(config)
+  const html = `<!doctype html><meta charset="utf-8"><title>Terminal</title>
+    <style>
+      body { margin:0; height:100vh; display:grid; place-items:center;
+        background:linear-gradient(125deg,#122f3e,#17192e 68%,#342645); color:#e3e9f4 }
+      main { background:#0b1120; border:1px solid #ffffff30; border-radius:16px;
+        box-shadow:0 28px 60px #0007; overflow:hidden }
+      header { background:#172033; padding:14px; text-align:center; position:relative;
+        font:600 16px/22px system-ui; max-width:960px; margin:auto; white-space:nowrap;
+        overflow:hidden; text-overflow:ellipsis }
+      header::before { content:""; position:absolute; left:22px; top:20px; width:11px; height:11px;
+        background:#f78986; border-radius:50%; box-shadow:19px 0 #f7c568,38px 0 #68dbb2 }
+      section { padding:20px 24px }
+    </style>
+    <main data-testid="terminal"><header></header><section aria-label="Terminal session"></section></main>`
+  await page.goto("data:text/html;charset=utf-8," + encodeURIComponent(html))
+  await page.addStyleTag({ content: css })
+  await page.addScriptTag({ content: js })
+  await page.locator("header").evaluate(
+    (el: HTMLElement, title: string) => {
+      el.textContent = title
+      document.title = title
+    },
+    config.title || basename(config.command[0]!),
+  )
+
+  // Only this document's private handle can exchange bytes. No page-wide host binding survives navigation.
+  const screen = await page.evaluateHandle(`(() => {
+    const term = new Terminal({
+      cols: 94, rows: 22, fontSize: 19, lineHeight: 1.13, fontFamily: 'Consolas, monospace',
+      cursorStyle: 'bar', cursorWidth: 3, screenReaderMode: true,
+      theme: { background:'#0b1120', foreground:'#e3e9f4', cursor:'#76ebc6',
+        green:'#76ebc6', blue:'#82b7ff', cyan:'#7ddded', red:'#ff858c', yellow:'#ffda86' }
+    })
+    term.open(document.querySelector('section'))
+    term.focus()
+    const input = new ReadableStream({
+      start(controller) { term.onData(data => controller.enqueue(data)) }
+    }).getReader()
+    const { x, y, width, height } = document.querySelector('.xterm-screen').getBoundingClientRect()
+    return {
+      layout: { x, y, width, height, rows: term.rows, cols: term.cols },
+      read: () => input.read(),
+      write: data => new Promise(done => term.write(data, () => done())),
+      focus: () => term.focus(),
+      text: () => {
+        const buffer = term.buffer.active
+        return Array.from({length: term.rows}, (_, i) =>
+          buffer.getLine(buffer.viewportY + i)?.translateToString(true) ?? '').join('\\n').trimEnd()
+      },
+      dispose: () => { input.cancel(); term.dispose() }
+    }
+  })()`)
+  interface Screen {
+    layout: ReturnType<DemoTerminal["rows"]> & { rows: number; cols: number }
+    read(): Promise<ReadableStreamReadResult<string>>
+    write(data: string): Promise<void>
+    focus(): void
+    text(): string
+    dispose(): void
+  }
+  const layout: Screen["layout"] = await screen.evaluate((s: Screen) => s.layout)
+  const decoder = new TextDecoder()
+  let pending = Promise.resolve()
+  let failure: unknown
+  const fail = (error: unknown) => {
+    failure ??= error
+  }
+  const child = Bun.spawn(config.command, {
+    cwd: config.cwd,
+    env: { ...process.env, TERM: "xterm-256color", ...config.env },
+    terminal: {
+      cols: layout.cols,
+      rows: layout.rows,
+      data(_, bytes) {
+        const chunk = decoder.decode(bytes, { stream: true })
+        if (chunk)
+          pending = pending
+            .then(() => screen.evaluate((s: Screen, data: string) => s.write(data), chunk))
+            .catch(fail)
+      },
+    },
+  })
+  const pty = child.terminal!
+  async function relayInput() {
+    while (!pty.closed) {
+      const { done, value } = await screen.evaluate((s: Screen) => s.read())
+      if (done || pty.closed) return
+      pty.write(value)
+    }
+  }
+  const input = relayInput().catch(fail)
+  async function focus() {
+    if (failure) throw failure
+    if (pty.closed || child.exitCode !== null) throw Error("Terminal process exited")
+    await screen.evaluate((s: Screen) => s.focus())
+  }
+  async function text(): Promise<string> {
+    await pending
+    if (failure) throw failure
+    return screen.evaluate((s: Screen) => s.text())
+  }
+  const terminal: DemoTerminal = {
+    async type(value) {
+      await focus()
+      await helpers.type(value)
+    },
+    async press(key) {
+      await focus()
+      await helpers.press(key)
+    },
+    async run(command) {
+      await terminal.type(command)
+      await terminal.press("Enter")
+    },
+    text,
+    async waitFor(pattern, timeout = 12000) {
+      if (typeof pattern !== "string" && !(pattern instanceof RegExp))
+        throw TypeError("terminal.waitFor expects text or a regular expression")
+      if (!Number.isFinite(timeout) || timeout < 0) throw RangeError("Invalid terminal timeout")
+      const deadline = performance.now() + timeout
+      const match = typeof pattern === "string" ? pattern : new RegExp(pattern)
+      for (;;) {
+        const visible = await text()
+        if (typeof match === "string" ? visible.includes(match) : match.test(visible)) return
+        if (performance.now() >= deadline) throw Error("Timed out waiting for terminal output: " + pattern)
+        await Bun.sleep(40)
+      }
+    },
+    rows(first, last) {
+      const { x, y, width, height, rows } = layout
+      if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last < first || last > rows)
+        throw RangeError("Expected inclusive terminal rows from 1 to " + rows)
+      return { x, y: y + ((first - 1) * height) / rows, width, height: ((last - first + 1) * height) / rows }
+    },
+  }
+  return {
+    terminal,
+    async close() {
+      if (child.exitCode === null) child.kill("SIGKILL")
+      pty.close()
+      await child.exited
+      await pending
+      await screen.evaluate((s: Screen) => s.dispose()).catch(fail)
+      await input
+      await screen.dispose()
     },
   }
 }

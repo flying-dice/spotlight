@@ -71,8 +71,10 @@ export default {
     const available = page.getByText("37", { exact: true }).last()
     await available.waitFor()
     await capture.caption("The live API reports " + (await available.innerText()) + " books available")
+    await capture.zoom(available, { scale: 2, padding: 115 })
     await capture.screenshot("books.png")
     await capture.wait(1000)
+    await capture.resetZoom()
   },
   dispose() {
     api.stop(true)
