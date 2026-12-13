@@ -1,41 +1,25 @@
 include:
   - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.2.0
 
-# Placeholder: GitLab needs one ordinary job outside .pre/.post for Barricade to run.
-# Only checks the runtime image starts; real build/record checks live in .github/workflows/native.yml.
-smoke:
+check-release:
   stage: test
-  image: node:24-bookworm-slim
+  image: node:26-bookworm
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   script:
-    - node --version
+    - npm ci --prefix .gitlab/release --ignore-scripts --no-audit --no-fund
+    - sh .gitlab/release/check.sh
 
-# Manual: play on a main pipeline. Fast-forwards GitHub main to this commit and pushes
-# tag v<package.json version>; .github/workflows/native.yml then builds, tests and publishes.
-# Needs GITHUB_RELEASE_TOKEN (masked, protected): GitHub token with contents + workflows write.
 release:
   stage: deploy
-  image: node:24-bookworm
+  image: node:26-bookworm
   resource_group: release
+  environment: github-release
   variables:
     GIT_DEPTH: "0"
-    GITHUB_REPOSITORY_URL: https://github.com/flying-dice/spotlight.git
+    GIT_STRATEGY: clone
   rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      when: manual
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
   script:
-    - |
-      set -eu
-      : "${GITHUB_RELEASE_TOKEN:?Set GITHUB_RELEASE_TOKEN as a masked, protected CI/CD variable}"
-      version=$(node -p 'require("./package.json").version')
-      tag="v$version"
-      echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "package.json version $version is not X.Y.Z"; exit 1; }
-      github() { git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_RELEASE_TOKEN"; }; f' "$@"; }
-      if github ls-remote --exit-code --tags "$GITHUB_REPOSITORY_URL" "refs/tags/$tag" >/dev/null; then
-        echo "$tag already exists on GitHub. Bump package.json and merge before releasing."; exit 1
-      fi
-      github push "$GITHUB_REPOSITORY_URL" "$CI_COMMIT_SHA:refs/heads/main"
-      git -c user.name="$GITLAB_USER_NAME" -c user.email="$GITLAB_USER_EMAIL" tag -a "$tag" -m "Spotlight $version" "$CI_COMMIT_SHA"
-      github push "$GITHUB_REPOSITORY_URL" "refs/tags/$tag"
-      echo "Pushed $tag. Release runs at https://github.com/flying-dice/spotlight/actions"
+    - npm ci --prefix .gitlab/release --ignore-scripts --no-audit --no-fund
+    - sh .gitlab/release/run.sh
