@@ -1,6 +1,6 @@
 ---
 name: spotlight
-description: Record captioned website, terminal and API walkthroughs with focus zoom, interact with page elements, take PNG screenshots, and demonstrate OpenAPI, HTTP and GraphQL requests with focused responses.
+description: Record captioned desktop or phone-sized website, terminal and API walkthroughs with focus zoom, interact with page elements, take PNG screenshots, and demonstrate OpenAPI, HTTP and GraphQL requests with focused responses.
 ---
 
 Write one trusted my-demo.ts with a default export. Run on Windows x64, Linux x64, WSL or macOS with Bun 1.4.5 or newer. Use fresh paths for each take.
@@ -38,6 +38,25 @@ Use the injected Spotlight API. No browser imports are required. When the packag
 ## Screenshots
 
 Use await page.screenshot({ path: "view.png" }) for the viewport, fullPage: true for the document, or locator.screenshot({ path: "detail.png" }) for an element. All return PNG bytes. Omit path for in-memory use. capture.screenshot(path, options) is the page shorthand. Pass overlays: true to include captions and cursor. Relative paths resolve beside the output video. Existing files are protected. Set video: false beside run to take only screenshots.
+
+## Phone and tablet
+
+```ts
+export default {
+  url: "http://localhost:3000",
+  viewport: { width: 402, height: 874, deviceScaleFactor: 3, mobile: true },
+  async run({ page, capture }) {
+    await capture.caption("Add oranges to the basket", { placement: "top" })
+    await page.getByRole("button", { name: "Add Oranges" }).click()
+    await page.getByText("Basket · 1").waitFor()
+    await capture.screenshot("basket.png")
+  }
+}
+```
+
+Set viewport beside url to change the browser size. Web demos only. width and height are even integers from 240 to 3840 CSS pixels. deviceScaleFactor is 1 to 4, default 1. mobile: true emulates a phone: the page's viewport meta tag applies, touch is reported (pointer: coarse) and click() taps with a fingertip ring instead of a cursor. Omit viewport for the 1440 × 1080 desktop default. Invalid values stop before the browser starts.
+
+The WebM is width × height. PNGs are multiplied by deviceScaleFactor, so 402 × 874 at 3 gives a 402 × 874 video and 1206 × 2622 screenshots. On narrow screens captions span the width. Pass { placement: "top" } to capture.caption to keep it clear of bottom navigation. hover() only scrolls in mobile mode and dragTo() still uses the mouse. --interactive sign-in uses the same viewport and touch.
 
 ## API
 
@@ -116,6 +135,6 @@ Use Bun 1.4.5 or newer or a current standalone build. Commands run locally with 
 
 ## Interactive login
 
-The default viewport and WebM are 1440 × 1080 (4:3). For an HTTP or HTTPS web demo use `spotlight --interactive my-demo.ts` or set `interactive: true` beside url. Keep the printed loopback link private. Let the user open it on the same machine, verify the displayed origin and sign in. Wait until the destination is visible before selecting Resume. Do not ask for passwords, record the login viewer or automate real credentials.
+The default viewport and WebM are 1440 × 1080 (4:3). Sign-in uses the demo's viewport. For an HTTP or HTTPS web demo use `spotlight --interactive my-demo.ts` or set `interactive: true` beside url. Keep the printed loopback link private. Let the user open it on the same machine, verify the displayed origin and sign in. Wait until the destination is visible before selecting Resume. Do not ask for passwords, record the login viewer or automate real credentials.
 
 The viewer stops on Resume. Recording starts in a fresh tab at the final URL with cookies, local storage, IndexedDB and the current origin's session storage transferred in memory. The page reloads. Unsaved forms, popup authentication and device passkeys are not supported. Check that the resumed screen contains no private information.

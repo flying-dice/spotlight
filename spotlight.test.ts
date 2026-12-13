@@ -12,6 +12,19 @@ async function run(...args: string[]) {
   const error = await new Response(p.stderr).text()
   return { status: await p.exited, error }
 }
+// Matroska PixelWidth and PixelHeight, unsigned big-endian, within the first header bytes.
+async function expectWebmSize(path: string, width: number, height: number) {
+  const file = Bun.file(path)
+  expect(await file.slice(0, 4).bytes()).toEqual(new Uint8Array([26, 69, 223, 163]))
+  const header = Buffer.from(await file.slice(0, 4096).arrayBuffer())
+  expect(header.includes(Buffer.from([0xb0, 0x82, width >> 8, width & 255]))).toBe(true)
+  expect(header.includes(Buffer.from([0xba, 0x82, height >> 8, height & 255]))).toBe(true)
+}
+async function pngSize(path: string) {
+  const data = Buffer.from(await Bun.file(path).arrayBuffer())
+  expect(data.readUInt32BE(0)).toBe(0x89504e47)
+  return [data.readUInt32BE(16), data.readUInt32BE(20)]
+}
 test("missing argument or target fails", async () => {
   expect((await run()).status).not.toBe(0)
   await Bun.write(join(scratch, "bad.ts"), "export default {run(){}}")
@@ -33,14 +46,9 @@ for (const name of ["web", "api", "books"]) {
       const result = await run(join(import.meta.dir, "examples", name + ".ts"), path)
       expect(result.error).toBe("")
       expect(result.status).toBe(0)
-      const file = Bun.file(path)
-      expect(file.size).toBeGreaterThan(10000)
-      // Matroska PixelWidth and PixelHeight, unsigned big-endian.
-      const header = Buffer.from(await file.slice(0, 4096).arrayBuffer())
-      expect(header.includes(Buffer.from([0xb0, 0x82, 0x05, 0xa0]))).toBe(true)
-      expect(header.includes(Buffer.from([0xba, 0x82, 0x04, 0x38]))).toBe(true)
+      expect(Bun.file(path).size).toBeGreaterThan(10000)
+      await expectWebmSize(path, 1440, 1080)
       if (name === "books") expect(await Bun.file(join(scratch, "books.png")).size).toBeGreaterThan(1000)
-      expect(await file.slice(0, 4).bytes()).toEqual(new Uint8Array([26, 69, 223, 163]))
     },
     60000,
   )
@@ -371,6 +379,9 @@ test("offline help and safe skill installation", async () => {
     "getByRole",
     "capture.zoom",
     "terminal.run",
+    "viewport",
+    "deviceScaleFactor",
+    "placement",
   ])
     expect(help).toContain(term)
   const expected = await Bun.file(join(import.meta.dir, "skills/spotlight/SKILL.md")).text()
@@ -429,11 +440,7 @@ test("DOM callback captures full pages, viewport and elements", async () => {
   expect(result.error).toBe("")
   expect(result.status).toBe(0)
   expect(existsSync(join(scratch, "recordings/dom.webm"))).toBe(true)
-  const dimensions = async (name: string) => {
-    const data = Buffer.from(await Bun.file(join(scratch, "recordings", name + ".png")).arrayBuffer())
-    expect(data.readUInt32BE(0)).toBe(0x89504e47)
-    return [data.readUInt32BE(16), data.readUInt32BE(20)]
-  }
+  const dimensions = (name: string) => pngSize(join(scratch, "recordings", name + ".png"))
   expect(await dimensions("shots/view")).toEqual([1440, 1080])
   expect((await dimensions("full"))[1]).toBeGreaterThan(1080)
   expect((await dimensions("field"))[0]).toBeLessThan(1440)
@@ -449,6 +456,143 @@ test("screenshot only and ambiguous input", async () => {
   await Bun.write(join(scratch, "both.ts"), `export default {url:"about:blank",steps:"wait 1",run(){}}`)
   expect((await run("both.ts")).status).not.toBe(0)
 }, 30000)
+
+const phone = { width: 402, height: 874, deviceScaleFactor: 3, mobile: true }
+test("reject invalid viewports before launching the browser", async () => {
+  const size = "width:402,height:874"
+  for (const viewport of [
+    `"phone"`,
+    `{height:874}`,
+    `{width:0,height:874}`,
+    `{width:401,height:874}`,
+    `{width:402.5,height:874}`,
+    `{width:"402",height:874}`,
+    `{width:402,height:10000}`,
+    `{${size},deviceScaleFactor:0}`,
+    `{${size},deviceScaleFactor:NaN}`,
+    `{${size},deviceScaleFactor:5}`,
+    `{${size},mobile:"yes"}`,
+    `{${size},hasTouch:true}`,
+    `{${size},"":true}`,
+  ]) {
+    await Bun.write(join(scratch, "bad-viewport.ts"), `export default {url:"about:blank",viewport:${viewport},steps:"wait 1"}`)
+    const result = await run("bad-viewport.ts")
+    expect(result.status).not.toBe(0)
+    expect(result.error).toContain("viewport")
+  }
+  await Bun.write(
+    join(scratch, "bad-viewport.ts"),
+    `export default {terminal:{command:["sh"]},viewport:{${size}},async run(){}}`,
+  )
+  expect((await run("bad-viewport.ts")).error).toContain("viewport applies to url demos only")
+  expect(existsSync(join(scratch, "bad-viewport.webm"))).toBe(false)
+}, 30000)
+
+// Chromium decodes a frame from the recording. Corner marks expose padding even when metadata is correct.
+async function decodeCorners(video: string) {
+  const report = join(scratch, "corners-" + crypto.randomUUID() + ".json")
+  const script = join(scratch, "decode-" + crypto.randomUUID() + ".ts")
+  await Bun.write(
+    script,
+    `const page = \`<video muted playsinline src="video.webm"></video><script>
+      const video = document.querySelector("video")
+      video.play().then(() => new Promise(done => {
+        const next = (_, frame) => frame.mediaTime > 1 ? done() : video.requestVideoFrameCallback(next)
+        video.requestVideoFrameCallback(next)
+      })).then(() => {
+        video.pause()
+        const canvas = document.createElement("canvas"), W = canvas.width = video.videoWidth, H = canvas.height = video.videoHeight
+        const g = canvas.getContext("2d")
+        g.drawImage(video, 0, 0)
+        const at = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data.slice(0, 3))
+        document.title = JSON.stringify({ width: W, height: H, corners: [at(12, 12), at(W - 13, 12), at(12, H - 13), at(W - 13, H - 13)] })
+      }, error => document.title = "error " + error)
+    <\/script>\`
+    const service = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) =>
+      new URL(request.url).pathname === "/video.webm"
+        ? new Response(Bun.file(${JSON.stringify(video)}), { headers: { "Content-Type": "video/webm" } })
+        : new Response(page, { headers: { "Content-Type": "text/html" } }) })
+    export default {
+      url: service.url.href, video: false,
+      async run({ page }) {
+        for (let i = 0; i < 100 && !(await page.title()); i++) await page.waitForTimeout(100)
+        await Bun.write(${JSON.stringify(report)}, await page.title())
+      },
+      dispose() { service.stop(true) },
+    }`,
+  )
+  const result = await run(script)
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+  return JSON.parse(await Bun.file(report).text()) as { width: number; height: number; corners: number[][] }
+}
+
+test("phone viewport records the full portrait frame with touch taps", async () => {
+  await Bun.write(
+    join(scratch, "portrait.ts"),
+    `const html = \`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>body{margin:0;height:100vh;background:#fff;font:18px system-ui}b{position:fixed;width:48px;height:48px}
+      #tl{left:0;top:0;background:#f00}#tr{right:0;top:0;background:#0f0}#bl{left:0;bottom:0;background:#00f}#br{right:0;bottom:0;background:#ff0}
+      button{display:block;margin:300px auto 0;font:inherit;padding:16px}</style>
+    <b id=tl></b><b id=tr></b><b id=bl></b><b id=br></b><button>Tap</button><output></output>
+    <script>document.querySelector("button").onpointerdown = e => document.querySelector("output").textContent =
+      [innerWidth, innerHeight, devicePixelRatio, e.pointerType, navigator.maxTouchPoints > 0, matchMedia("(pointer:coarse)").matches].join(" ")
+    <\/script>\`
+    export default {
+      url: "data:text/html," + encodeURIComponent(html),
+      viewport: ${JSON.stringify(phone)},
+      async run({ page, capture }) {
+        await capture.caption("Tap above the bottom controls", { placement: "top" })
+        await page.getByRole("button").click()
+        const seen = await page.locator("output").innerText()
+        if (seen !== "402 874 3 touch true true") throw Error("Unexpected device: " + seen)
+        try { await capture.caption("Sideways", { placement: "left" }); throw Error("invalid option was accepted") }
+        catch (error) { if (!/placement/.test(error.message)) throw error }
+        await capture.caption("")
+        await capture.wait(700)
+        const clean = await page.screenshot(), marked = await page.screenshot({ overlays: true })
+        if (!Buffer.from(clean).equals(Buffer.from(marked))) throw Error("Touch mode drew a cursor")
+        await capture.screenshot("portrait.png")
+      },
+    }`,
+  )
+  const result = await run("portrait.ts", "portrait/portrait.webm")
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+  const video = join(scratch, "portrait/portrait.webm")
+  await expectWebmSize(video, 402, 874)
+  expect(await pngSize(join(scratch, "portrait/portrait.png"))).toEqual([1206, 2622])
+  const frame = await decodeCorners(video)
+  expect([frame.width, frame.height]).toEqual([402, 874])
+  const marks = [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 255, 0],
+  ]
+  frame.corners.forEach((pixel, i) =>
+    pixel.forEach((channel, c) => expect(Math.abs(channel - marks[i][c])).toBeLessThan(48)),
+  )
+}, 90000)
+
+test("phone example records portrait video and screenshot-only mode keeps device pixels", async () => {
+  const example = join(import.meta.dir, "examples/phone.ts")
+  const result = await run(example, "phone/phone.webm")
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+  await expectWebmSize(join(scratch, "phone/phone.webm"), 402, 874)
+  expect(await pngSize(join(scratch, "phone/phone-basket.png"))).toEqual([1206, 2622])
+
+  await Bun.write(
+    join(scratch, "phone-still.ts"),
+    `import demo from ${JSON.stringify(example)}\nexport default { ...demo, video: false }`,
+  )
+  const still = await run("phone-still.ts", "still/phone.webm")
+  expect(still.error).toBe("")
+  expect(still.status).toBe(0)
+  expect(existsSync(join(scratch, "still/phone.webm"))).toBe(false)
+  expect(await pngSize(join(scratch, "still/phone-basket.png"))).toEqual([1206, 2622])
+}, 90000)
 
 test("terminal input, correction, focus and PNG", async () => {
   const result = await run(join(import.meta.dir, "examples/terminal.ts"))
@@ -473,34 +617,40 @@ test("terminal timeout closes session without a video", async () => {
   expect(existsSync(join(scratch, "timeout.webm"))).toBe(false)
 }, 30000)
 
-test("interactive web login hands the session to the recording", async () => {
+// The site reports the device it saw while signing in and again after Resume.
+async function interactiveLogin(name: string, viewport: typeof phone | undefined, expected: string) {
   const site = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: () =>
       new Response(
-        `<form><input><input type="password"><button>Sign in</button></form>
+        `<meta name="viewport" content="width=device-width,initial-scale=1">
+      <form><input><input type="password"><button>Sign in</button></form>
       <script>
+        const device = () => innerWidth + "x" + innerHeight + "@" + devicePixelRatio + " " +
+          (matchMedia("(pointer:coarse)").matches ? "touch" : "mouse")
+        addEventListener("pointerdown", event => sessionStorage.pointer = event.pointerType, true)
         const form = document.querySelector("form")
         form.onsubmit = event => {
           event.preventDefault()
           if (form[0].value === "Ada" && form[1].value === "test+pass") {
             document.cookie = "login=ok"
             localStorage.user = "Ada"
+            localStorage.device = device() + " " + sessionStorage.pointer
             sessionStorage.active = "yes"
           }
         }
         if (document.cookie === "login=ok" && localStorage.user === "Ada" && sessionStorage.active === "yes")
-          form.replaceWith("Welcome Ada")
+          form.replaceWith("Welcome Ada · " + localStorage.device + " / " + device())
       </script>`,
-        { headers: { "Content-Type": "text/html" } },
+        { headers: { "Content-Type": "text/html; charset=utf-8" } },
       ),
   })
   await Bun.write(
-    join(scratch, "login.ts"),
-    `export default {url:"${site.url}",steps:"expect text=Welcome Ada"}`,
+    join(scratch, name + ".ts"),
+    `export default {url:"${site.url}",viewport:${JSON.stringify(viewport)},steps:"expect text=Welcome Ada · ${expected}"}`,
   )
-  const proc = Bun.spawn([...launch, "--interactive", "login.ts"], {
+  const proc = Bun.spawn([...launch, "--interactive", name + ".ts"], {
     cwd: scratch,
     stdout: "pipe",
     stderr: "pipe",
@@ -542,7 +692,7 @@ test("interactive web login hands the session to the recording", async () => {
         { type: "wheel", x: 20, y: 16, dx: 0, dy: 80 },
       ])
         expect((await send(event)).ok).toBe(true)
-      expect(existsSync(join(scratch, "login.webm"))).toBe(false)
+      expect(existsSync(join(scratch, name + ".webm"))).toBe(false)
       expect((await send({ type: "resume" })).ok).toBe(true)
       resumed = true
     }
@@ -550,12 +700,20 @@ test("interactive web login hands the session to the recording", async () => {
     expect(await proc.exited).toBe(0)
     expect(resumed).toBe(true)
     expect(output).not.toContain("test+pass")
-    expect(Bun.file(join(scratch, "login.webm")).size).toBeGreaterThan(1000)
+    await expectWebmSize(join(scratch, name + ".webm"), viewport?.width ?? 1440, viewport?.height ?? 1080)
   } finally {
     if (proc.exitCode === null) proc.kill()
     site.stop(true)
   }
-}, 60000)
+}
+test("interactive web login hands the session to the recording", () =>
+  interactiveLogin("login", undefined, "1440x1080@1 mouse mouse / 1440x1080@1 mouse"), 60000)
+test("interactive phone login taps with the recording's emulation", () =>
+  interactiveLogin(
+    "phone-login",
+    phone,
+    "402x874@3 touch touch / 402x874@3 touch",
+  ), 60000)
 
 test("CLI version matches package", async () => {
   const proc = Bun.spawnSync([...launch, "--version"])
@@ -589,3 +747,31 @@ test("README quickstart records a video and a screenshot", async () => {
   expect(new DataView(header).getUint32(16)).toBe(1440)
   expect(new DataView(header).getUint32(20)).toBe(1080)
 }, 60000)
+
+test("phone scroll follows a tap into a nested panel", async () => {
+  const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>
+      body{margin:0;overflow:hidden}
+      main{margin:140px 24px;height:260px;overflow:auto}
+      button{height:80px;width:100%}
+      section{height:1100px}
+    </style>
+    <header>Fixed header</header>
+    <main onscroll="if(this.scrollTop>100) document.querySelector('output').textContent='Scrolled'">
+      <button>Choose</button><section></section>
+    </main><output>Ready</output>`
+  await Bun.write(join(scratch, "scroll.ts"), `
+    export default {
+      url: ${JSON.stringify("data:text/html," + encodeURIComponent(html))},
+      viewport: ${JSON.stringify(phone)}, video: false,
+      async run({ page }) {
+        await page.getByRole("button").click()
+        await page.scroll(400)
+        await page.getByText("Scrolled").waitFor({ timeout: 2000 })
+      },
+    }
+  `)
+  const result = await run("scroll.ts")
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+}, 30000)

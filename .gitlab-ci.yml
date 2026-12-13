@@ -1,12 +1,25 @@
 include:
   - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.2.0
 
-# Placeholder: GitLab needs one ordinary job outside .pre/.post for Barricade to run.
-# Only checks the runtime image starts; real build/record checks live in .github/workflows/native.yml.
-smoke:
+check-release:
   stage: test
-  image: node:24-bookworm-slim
+  image: node:26-bookworm
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   script:
-    - node --version
+    - npm ci --prefix .gitlab/release --ignore-scripts --no-audit --no-fund
+    - sh .gitlab/release/check.sh
+
+release:
+  stage: deploy
+  image: node:26-bookworm
+  resource_group: release
+  environment: github-release
+  variables:
+    GIT_DEPTH: "0"
+    GIT_STRATEGY: clone
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - npm ci --prefix .gitlab/release --ignore-scripts --no-audit --no-fund
+    - sh .gitlab/release/run.sh

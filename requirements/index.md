@@ -66,3 +66,12 @@ As a first-time user, I want a self-contained recording I can run before connect
 As a contributor, I want to find the license, reproduce checks and know where to submit a change.
 
 28. The README links to the MIT license and contributing guide. The package declares the same license. The guide documents both source and native checks, including platform-specific installer tests.
+
+## Record a phone layout · Must have
+
+As a presenter, I want to record a web walkthrough at phone size so that viewers see the mobile layout and where I tap.
+
+29. Select width and height in CSS pixels, mobile touch emulation and device scale factor beside url. Reject invalid sizes before launch. Keep the 1440 × 1080 desktop default.
+30. Use the same emulation for interactive sign-in and recording. The page sees the chosen size, scale and touch input.
+31. Record the full portrait frame without letterboxing, clipping or stretching. The WebM matches the CSS size and PNGs carry the scale factor. Verify decoded frame corners.
+32. Show taps without a desktop cursor. Keep captions readable on narrow screens and allow top placement. Support screenshot-only mode and ship a runnable phone example.

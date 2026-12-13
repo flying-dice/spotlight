@@ -31,7 +31,7 @@ The last command records a self-contained example. Check `out/web.webm`, `out/ma
 2. Keep the CLI and recording logic in [spotlight.ts](spotlight.ts). A recording should work from both the TypeScript entry point and the compiled executable. Keep browser-specific objects out of the public callback API.
 3. Use local fixtures for tests. Bind temporary services to `127.0.0.1` on port `0` and stop them in `dispose()`. Wait for the result being demonstrated, then check it. See the [OpenAPI example](examples/books.ts).
 4. Update the [README](README.md), [examples](examples/) and [agent skill](skills/spotlight/SKILL.md) when their instructions change. The CLI embeds the skill in its help. The first TypeScript block in the README runs in the test suite.
-5. For a visible change, inspect the video and screenshots at 1440 × 1080. Check pointer alignment, caption placement, focus and the final result. Include only intentional, shareable samples in [media](media/).
+5. For a visible change, inspect the video and screenshots at 1440 × 1080 and with the [phone example](examples/phone.ts). Check pointer alignment, caption placement, focus and the final result. Include only intentional, shareable samples in [media](media/).
 
 ## Run the checks
 
@@ -74,6 +74,12 @@ bun test-update.ts dist
 
 Open a pull request against `main` on the [GitHub mirror](https://github.com/flying-dice/spotlight/pulls) or a merge request on the primary GitLab project if you have access. Describe the user-visible change, link any related issue and list the checks you ran, including any platform you could not test. Keep unrelated changes and generated build files out of the diff.
 
-Maintainers integrate changes in GitLab and mirror them to GitHub. A version tag matching `package.json` starts a draft release. The workflow verifies the native builds, installers, updater and release checksums before publication. Leave tagging and publishing to the maintainers.
+## Releases
+
+Maintainers merge into GitLab main. Use Conventional Commits. A `feat:` commit requests a minor release, a `fix:` requests a patch and a `BREAKING CHANGE:` footer requests a major release. Documentation and CI changes alone do not cut a release. Leave version files and tags to semantic-release.
+
+On protected main pushes the serialized GitLab release job uses the project job token to commit the package, CLI and installer versions and tag the result. It fast-forwards GitHub main and pushes the matching tag atomically. GitHub Actions verifies all four native builds, installers, updater and checksums before publishing. Retry the GitLab job if the mirror push failed. If the tag arrived but a native check failed, rerun the failed GitHub Actions jobs for that tag.
+
+For maintainers, allow this project's CI job token to push to the repository. Set `GITHUB_DEPLOY_KEY_B64` as a protected file variable scoped to `github-release` containing the base64-encoded private key for a write deploy key on the GitHub mirror. The SSH host key is pinned in [`.gitlab/release/known_hosts`](.gitlab/release/known_hosts). Merge request pipelines exercise versioning on a temporary repository without release credentials.
 
 Spotlight uses the [MIT License](LICENSE). Only contribute code and media you have permission to share.

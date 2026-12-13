@@ -122,6 +122,8 @@ async function record(input: string, output?: string, interactive = false) {
       if (typeof Bun.Terminal !== "function") throw Error("Terminal demos require Bun 1.4.5 or later")
       if (!demo.run) throw Error("Terminal demos require async run")
     }
+    if (demo.viewport !== undefined && !demo.url) throw Error("viewport applies to url demos only")
+    const view = validateViewport(demo.viewport)
     const plan = demo.api || demo.openapi ? prepareApi(demo) : undefined
     const play = demo.run === undefined ? parse(demo.steps, !!plan) : undefined
     const videoEnabled = demo.video !== false
@@ -159,16 +161,23 @@ async function record(input: string, output?: string, interactive = false) {
     }
     const { chromium } = require(pw)
     browser = await chromium.launch({ executablePath: chrome, args: ["--disable-gpu"] })
-    const size = { width: 1440, height: 1080 }
+    const size = { width: view.width, height: view.height }
+    // Sign-in and recording share one emulation so the site sees the same device throughout.
+    const emulation = {
+      viewport: size,
+      deviceScaleFactor: view.deviceScaleFactor,
+      isMobile: view.mobile,
+      hasTouch: view.mobile,
+    }
     // Sign-in happens before a video context or illustration hooks exist.
     let start = demo.url
     let storageState, sessionOrigin, tabStorage
     if (interactive) {
-      const login = await browser.newContext({ viewport: size })
+      const login = await browser.newContext(emulation)
       try {
         const tab = await login.newPage()
         await tab.goto(start, { waitUntil: "domcontentloaded" })
-        await interactiveLogin(tab)
+        await interactiveLogin(tab, view.mobile)
         await tab.waitForLoadState("domcontentloaded")
         start = tab.url()
         const location = new URL(start)
@@ -182,7 +191,8 @@ async function record(input: string, output?: string, interactive = false) {
     }
     context = await browser.newContext({
       storageState,
-      viewport: size,
+      ...emulation,
+      // CSS-pixel video size. Device-pixel sizes pad a scaled frame into the upper left.
       recordVideo: videoEnabled ? { dir: work, size } : undefined,
     })
     const page = await context.newPage()
@@ -198,7 +208,7 @@ async function record(input: string, output?: string, interactive = false) {
       )
       page.once("domcontentloaded", () => init?.dispose?.().catch(() => {}))
     }
-    const helpers = await controls(page)
+    const helpers = await controls(page, view.mobile)
     if (plan) verifyApi = await openApiView(page, plan)
     else if (demo.terminal)
       session = await openTerminal(
@@ -286,6 +296,8 @@ const usage = `${accent("Spotlight", amber)} — ${accent("Web, API and terminal
   spotlight install-skill --dir PATH [--dry-run] [--force]
   spotlight help | -h | --help
 
+Set viewport: { width, height, deviceScaleFactor, mobile } beside url for phone sizes.
+
 Tool        User (default)         Project (--project)
 codex       ~/.agents/skills       .agents/skills
 claude      ~/.claude/skills       .claude/skills
@@ -356,7 +368,7 @@ try {
 }
 
 // Playwright is loaded at runtime by the standalone recorder.
-async function controls(page: any) {
+async function controls(page: any, touch = false) {
   type Target = string | import("playwright-core").Locator
   const locate = (target: Target) => (typeof target === "string" ? page.locator(target) : target)
   const wait = async (ms: number) => {
@@ -376,10 +388,16 @@ async function controls(page: any) {
     root.innerHTML = '<style>' +
       'div{position:absolute;bottom:5%;font:600 19px/1.35 system-ui;color:white;background:#0e1017f5;border:1px solid #ffffff36;border-radius:10px;padding:11px 19px;box-shadow:0 5px 22px #0003;overflow-wrap:anywhere}' +
       'div:empty{display:none}#caption{border-left:5px solid ${amber};left:4%;max-width:57%}#key{right:4%;color:${cyan};border-color:${cyan}80;max-width:26%}' +
+      '#caption[data-placement=top]{top:5%;bottom:auto}' +
+      // Narrow screens: full-width caption, key badge on the opposite edge.
+      '@media (max-width:720px){div{font-size:17px;padding:10px 15px}#caption{right:4%;max-width:none}#key{max-width:60%}' +
+      '#caption:not(:empty):not([data-placement=top])~#key{top:5%;bottom:auto}}' +
       'svg{position:absolute;left:-3px;top:-3px;filter:drop-shadow(0 2px 3px #0006)}' +
       'i{position:absolute;left:-23px;top:-23px;width:40px;height:40px;border:3px solid ${amber};border-radius:50%;background:${amber}40;opacity:0}' +
-      '</style><div id="caption"></div><div id="key"></div><i></i>' +
-      '<svg width="30" height="36" viewBox="0 0 30 36"><path d="M3 3L26 19L16 20L22 31L16 34L10 22L3 29Z" fill="#10121a" stroke="${cyan}" stroke-width="2.4" stroke-linejoin="round"/></svg>'
+      // Touch: no cursor, a larger fingertip ring.
+      '.touch svg{display:none}.touch i{left:-31px;top:-31px;width:56px;height:56px;background:${amber}70}' +
+      '</style><section class="${touch ? "touch" : ""}"><div id="caption"></div><div id="key"></div><i></i>' +
+      '<svg width="30" height="36" viewBox="0 0 30 36"><path d="M3 3L26 19L16 20L22 31L16 34L10 22L3 29Z" fill="#10121a" stroke="${cyan}" stroke-width="2.4" stroke-linejoin="round"/></svg></section>'
     const pointer = root.querySelector('svg'), ring = root.querySelector('i')
     let timeout
     function position(x, y) {
@@ -399,11 +417,12 @@ async function controls(page: any) {
       ring.animate([{opacity:1, transform:'scale(.4)'},{opacity:0, transform:'scale(1.8)'}], 550)
     }, true)
     addEventListener('demo-cue', e => {
-      const {kind, text, x, y} = e.detail
+      const {kind, text, x, y, placement} = e.detail
       position(x, y)
       lift()
       const badge = root.getElementById(kind)
       badge.textContent = text
+      if (kind === 'caption') badge.dataset.placement = placement
       if (kind === 'key') {
         clearTimeout(timeout)
         timeout = setTimeout(() => badge.textContent = '', 1100)
@@ -413,21 +432,39 @@ async function controls(page: any) {
   })
   let x = 48,
     y = 48
-  const cue = async (kind: "caption" | "key", text: string) => {
+  const cue = async (kind: "caption" | "key", text: string, placement?: CaptionOptions["placement"]) => {
     await page.evaluate(
       (detail: object) => {
         window.dispatchEvent(new CustomEvent("demo-cue", { detail }))
       },
-      { kind, text, x, y },
+      { kind, text, x, y, placement },
     )
   }
-  async function move(target: Target) {
+  async function caption(text: string, options: CaptionOptions = {}) {
+    const { placement = "bottom" } = options
+    if (placement !== "top" && placement !== "bottom")
+      throw TypeError('Caption placement must be "top" or "bottom"')
+    await cue("caption", text, placement)
+  }
+  // Scroll the target into view and return its midpoint in viewport coordinates.
+  async function center(target: Target) {
     const element = locate(target)
     await element.scrollIntoViewIfNeeded()
     const box = await element.boundingBox()
     if (!box) throw new Error("Cannot move to a hidden target")
-    const dx = box.x + box.width / 2 - x,
-      dy = box.y + box.height / 2 - y
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+  async function move(target: Target) {
+    if (!touch) return glide(target)
+    // Touch has no hovering pointer. Remember where the finger lands.
+    const point = await center(target)
+    x = point.x
+    y = point.y
+    await wait(160)
+  }
+  async function glide(target: Target) {
+    const point = await center(target)
+    const dx = point.x - x, dy = point.y - y
     const frames = Math.min(36, Math.ceil(Math.hypot(dx, dy) / 23) + 9)
     for (let i = 1; i <= frames; i++) {
       const t = (1 - Math.cos((Math.PI * i) / frames)) / 2
@@ -443,14 +480,16 @@ async function controls(page: any) {
   }
   async function click(target: Target) {
     await move(target)
-    await locate(target).click({ delay: 220 })
+    if (touch) await locate(target).tap()
+    else await locate(target).click({ delay: 220 })
     await wait(330)
   }
+  // Playwright has no touch drag, so drags use the mouse in every mode.
   async function drag(from: Target, to: Target) {
-    await move(from)
+    await glide(from)
     await down()
     try {
-      await move(to)
+      await glide(to)
     } finally {
       await page.mouse.up()
     }
@@ -471,12 +510,14 @@ async function controls(page: any) {
     await wait(420)
   }
   async function scroll(dy: number) {
+    // A tap leaves the mouse at its initial position. Aim the wheel at the last touch.
+    if (touch) await page.mouse.move(x, y)
     for (let i = 0; i < 16; i++) {
       await page.mouse.wheel(0, dy / 16)
       await wait(14)
     }
   }
-  return { move, click, type, press, caption: (text: string) => cue("caption", text), wait, scroll, drag }
+  return { move, click, type, press, caption, wait, scroll, drag }
 }
 
 export interface ApiConfig {
@@ -1162,12 +1203,13 @@ export interface DemoPage extends Queries {
   keyboard: { type(text: string): Promise<void>; press(key: string): Promise<void> }
   scroll(dy: number): Promise<void>
 }
+export type CaptionOptions = { placement?: "top" | "bottom" }
 export interface DemoContext {
   page: DemoPage
   capture: {
     zoom(target: DemoLocator | ZoomRect, options?: ZoomOptions): Promise<void>
     resetZoom(): Promise<void>
-    caption(text: string): Promise<void>
+    caption(text: string, options?: CaptionOptions): Promise<void>
     wait(ms: number): Promise<void>
     screenshot(path: string, options?: Omit<ScreenshotOptions, "path">): Promise<Uint8Array>
   }
@@ -1181,11 +1223,35 @@ export interface DemoApi {
   field(pointer: string): DemoLocator
   focus(pointer?: string): Promise<void>
 }
+/** Browser size in CSS pixels. mobile enables phone emulation: the viewport meta tag, touch input and taps. */
+export type Viewport = { width: number; height: number; deviceScaleFactor?: number; mobile?: boolean }
+
+// record() calls this during top-level await. Use local values and hoisted functions here
+// because later module constants are still uninitialized.
+function validateViewport(value: unknown): Required<Viewport> {
+  if (value === undefined) return { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false }
+  if (!apiObject(value)) throw TypeError("viewport must be an object with width and height")
+  const options = ["width", "height", "deviceScaleFactor", "mobile"]
+  const extra = Object.keys(value).find((key) => !options.includes(key))
+  if (extra !== undefined) throw TypeError("Unknown viewport option: " + extra)
+  const { width, height, deviceScaleFactor = 1, mobile = false } = value
+  const [minPixels, maxPixels, maxScale] = [240, 3840, 4]
+  function pixels(name: string, size: unknown) {
+    if (typeof size !== "number" || !Number.isInteger(size) || size < minPixels || size > maxPixels || size % 2)
+      throw RangeError(`viewport.${name} must be an even integer from ${minPixels} to ${maxPixels} CSS pixels`)
+    return size
+  }
+  if (typeof deviceScaleFactor !== "number" || !(deviceScaleFactor >= 1 && deviceScaleFactor <= maxScale))
+    throw RangeError(`viewport.deviceScaleFactor must be a number from 1 to ${maxScale}`)
+  if (typeof mobile !== "boolean") throw TypeError("viewport.mobile must be true or false")
+  return { width: pixels("width", width), height: pixels("height", height), deviceScaleFactor, mobile }
+}
+
 export type Demo = { video?: boolean; dispose?(): void | Promise<void> } & (
   | ((
-      | { url: string; interactive?: boolean; openapi?: never; api?: never }
-      | { openapi: object; url?: never; api?: never }
-      | { api: ApiConfig; openapi?: never; url?: never }
+      | { url: string; interactive?: boolean; viewport?: Viewport; openapi?: never; api?: never }
+      | { openapi: object; url?: never; api?: never; viewport?: never }
+      | { api: ApiConfig; openapi?: never; url?: never; viewport?: never }
     ) & {
       terminal?: never
       run(context: DemoContext): Promise<void>
@@ -1193,6 +1259,7 @@ export type Demo = { video?: boolean; dispose?(): void | Promise<void> } & (
   | {
       terminal: TerminalConfig
       url?: never
+      viewport?: never
       openapi?: never
       api?: never
       run(context: DemoContext & { terminal: DemoTerminal }): Promise<void>
@@ -1655,7 +1722,7 @@ async function openTerminal(
 }
 
 // Playwright is loaded dynamically from disk in the standalone recorder.
-async function interactiveLogin(page: any): Promise<void> {
+async function interactiveLogin(page: any, touch: boolean): Promise<void> {
   const path = "/" + crypto.randomUUID() + "/"
   const viewer = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Spotlight · Sign in</title>
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1753,7 +1820,8 @@ async function interactiveLogin(page: any): Promise<void> {
             headers: { ...headers, "Content-Type": "image/jpeg" },
           })
         if (request.method === "GET" && route === path + "frame")
-          return new Response(await page.screenshot({ type: "jpeg", quality: 80 }), {
+          // CSS-scale frames keep viewer coordinates in CSS pixels at any device scale factor.
+          return new Response(await page.screenshot({ type: "jpeg", quality: 80, scale: "css" }), {
             headers: { ...headers, "Content-Type": "image/jpeg", "X-Site": new URL(page.url()).origin },
           })
         if (request.method !== "POST" || route !== path + "input") return new Response(null, { status: 404 })
@@ -1762,7 +1830,8 @@ async function interactiveLogin(page: any): Promise<void> {
         if (type === "resume") done.resolve()
         else if (type === "text" && typeof value === "string") await page.keyboard.insertText(value)
         else if (type === "key" && typeof value === "string") await page.keyboard.press(value)
-        else if (type === "click" && [x, y].every(Number.isFinite)) await page.mouse.click(x, y)
+        else if (type === "click" && [x, y].every(Number.isFinite))
+          await (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y))
         else if (type === "wheel" && [x, y, dx, dy].every(Number.isFinite)) {
           await page.mouse.move(x, y)
           await page.mouse.wheel(dx, dy)
