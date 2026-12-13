@@ -116,3 +116,15 @@ Feature: Record a demonstration from a script
     When the API returns a redirect or HTTP error
     Then the viewer sees the returned status and no redirect is followed
     And a request outside the configured base fails the demo
+
+  @AC27
+  Scenario: Record the README quickstart
+    Given an empty working directory and the TypeScript example from the README
+    When I run spotlight my-demo.ts
+    Then my-demo.webm and saved.png are created in that directory
+
+  @AC28
+  Scenario: Find contribution and licensing information
+    When I follow the license and contributing links in the README
+    Then the MIT license matches the package metadata
+    And the guide describes how to test the source and the native build

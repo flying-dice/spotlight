@@ -1,6 +1,6 @@
 # Spotlight
 
-Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries each passed 21 tests with 146 assertions. Bash, PowerShell 5.1 and 7, CMD and self-update passed local release checks. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
+Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries each passed 22 tests with 151 assertions. Bash, PowerShell 5.1 and 7, CMD and self-update passed local release checks. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
 
 ## Record a demonstration · Must have
 
@@ -43,7 +43,7 @@ The steps DSL keeps browser actions portable across engines. Playwright handles 
 18. Install verified native assets from GitHub Releases for linux-x64, windows-x64, darwin-x64, darwin-arm64 using install.sh, install.ps1, install.cmd. Asset spotlight-OS-ARCH[.exe] and matching .sha256 with hex digest. User bin ~/.local/bin. CLI --version matches package.json; self-update via verified assets, reject downgrade.
 19. CI exercises native binaries, installer tests including both CMD and PS1 and self-update. A stable version tag stages draft release; publish only after success. No bypass on failure.
 
-20. Publish the CLI, package, skill and native installers as Spotlight. Use spotlight for the executable, repository path and skill directory. Existing TypeScript demos run unchanged. Preserve published history and the v0.1.0 release.
+20. Publish the CLI, package, skill and native installers as Spotlight. Use spotlight for the executable, repository path and skill directory. Existing TypeScript demos run unchanged. Preserve published releases.
 
 21. Use the supplied banner in the README and as the GitHub social preview. Use the light and dark logos for the corresponding reader themes, the light logo for application icons and the dark logo for the GitLab avatar.
 22. Use amber and cyan for the CLI, private sign-in viewer, terminal and recording cues. Preserve machine-readable CLI output, the private viewer boundary and clean screenshots. Ship the viewer artwork with both source and standalone builds.
@@ -52,7 +52,17 @@ The steps DSL keeps browser actions portable across engines. Playwright handles 
 
 As a presenter, I want viewers to follow one request and the exact value it returns, so that I can explain an API in a recording without navigating reference documentation.
 
-23. OpenAPI 3, a short list of HTTP requests, and GraphQL over HTTP use the same built-in [API view](api-view.md). No Scalar package, browser bundle, remote fonts or hosted UI is required. Existing scalar.request and scalar.send calls and legacy steps keep working.
+23. OpenAPI 3, a short list of HTTP requests, and GraphQL over HTTP use the same built-in [API view](api-view.md). The API view needs no third-party documentation renderer, remote fonts or hosted UI. Existing callback aliases and line-based steps keep working.
 24. Select an operation unambiguously by ID, path or method and path. Edit its inputs, including path, query, JSON body or GraphQL variables. Sending waits for a real response and shows its HTTP status and body, including errors. Changing operation clears stale results.
 25. Highlight one JSON row by JSON Pointer, even inside an array or when values repeat. Keep siblings in context, support zoom and screenshot, and clear the emphasis on demand.
 26. Keep requests within the configured HTTP(S) origin and base path. Do not follow redirects. Render untrusted payloads as text. Fail the demo on transport errors, invalid selection or missing required inputs.
+
+## Get started and contribute · Must have
+
+As a first-time user, I want a self-contained recording I can run before connecting my own service.
+
+27. The README introduces Spotlight by its current name and links to the five recorded examples. Its quickstart runs without a separate site or repository checkout and produces the named WebM and PNG files.
+
+As a contributor, I want to find the license, reproduce checks and know where to submit a change.
+
+28. The README links to the MIT license and contributing guide. The package declares the same license. The guide documents both source and native checks, including platform-specific installer tests.

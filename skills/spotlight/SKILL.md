@@ -71,7 +71,7 @@ export default {
 
 Use a running service. For a requested fixture, create a top-level Bun.serve on 127.0.0.1 and port 0, use its url.origin, and provide dispose() { service.stop(true) } beside run. Select the first operation with api.request() or supply a unique ID, path or method and path such as "POST /books". Edit inputs by name and JSON via the Body label. api.send() waits for the response. Read page.getByTestId("api-status") and verify the actual data. Use JSON Pointer, e.g. /data/books/0/title, to focus an exact row or get its locator. Escape ~ as ~0 and / as ~1 inside a key. Clear the highlight with api.focus(). Use page.getByTestId("api-response") for plain text.
 
-Use only authorized requests and disposable data. Inputs, headers and results can appear on screen. Inspect recordings before sharing. Report paths, fixtures and limitations. Older scalar.request and scalar.send calls still work. Legacy steps and run are mutually exclusive.
+Use only authorized requests and disposable data. Inputs, headers and results can appear on screen. Inspect recordings before sharing. Report paths, fixtures and limitations. Use either a run callback or a steps string per file.
 
 ## Focus the recording
 

@@ -575,3 +575,17 @@ test("Spotlight package, help and skill use the same name", async () => {
     "name: spotlight",
   )
 })
+
+test("README quickstart records a video and a screenshot", async () => {
+  const readme = await Bun.file(join(import.meta.dir, "README.md")).text()
+  const script = readme.match(/```ts\r?\n([\s\S]*?)\r?\n```/)?.[1]
+  if (!script) throw Error("Missing TypeScript quickstart")
+  await Bun.write(join(scratch, "my-demo.ts"), script)
+  const result = await run("my-demo.ts")
+  expect(result.error).toBe("")
+  expect(result.status).toBe(0)
+  expect(Bun.file(join(scratch, "my-demo.webm")).size).toBeGreaterThan(10000)
+  const header = await Bun.file(join(scratch, "saved.png")).slice(0, 24).arrayBuffer()
+  expect(new DataView(header).getUint32(16)).toBe(1440)
+  expect(new DataView(header).getUint32(20)).toBe(1080)
+}, 60000)

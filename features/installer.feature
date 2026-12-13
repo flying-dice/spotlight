@@ -5,8 +5,8 @@ Feature: Install Spotlight from a release
   @AC18 @AC19
   Scenario Outline: Install a release candidate
     Given the native release asset for my system and its SHA-256 checksum
-    When I run <installer> for v0.1.1
-    Then the installed spotlight prints "0.1.1" for --version
+    When I run <installer> for the candidate version
+    Then the installed spotlight prints the candidate version for --version
 
     Examples:
       | installer                             |
