@@ -11,7 +11,7 @@ rem A standalone CMD bootstraps the matching PowerShell installer.
 set "scratch=%TEMP%\spotlight-%RANDOM%-%RANDOM%-%RANDOM%"
 mkdir "%scratch%" || exit /b 1
 set "installer=%scratch%\install.ps1"
-"%ps%" -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/flying-dice/spotlight/releases/download/v0.1.1/install.ps1' -OutFile $env:installer"
+"%ps%" -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/flying-dice/spotlight/releases/download/v0.1.2/install.ps1' -OutFile $env:installer"
 if errorlevel 1 goto failed
 
 :verify

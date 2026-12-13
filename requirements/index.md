@@ -1,6 +1,6 @@
 # Spotlight
 
-Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries each passed 16 tests with 114 assertions. Bash, PowerShell 5.1 and 7, CMD and self-update passed local release checks. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
+Verified on Windows x64 and Linux x64 under WSL with Bun 1.4.5. Source and compiled binaries each passed 16 tests with 122 assertions. Bash, PowerShell 5.1 and 7, CMD and self-update passed local release checks. The native CI matrix also targets Intel and Apple Silicon Macs. See [acceptance checks](../features/demo.feature).
 
 ## Record a demonstration · Must have
 
@@ -44,3 +44,6 @@ The steps DSL keeps browser actions portable across engines. Playwright handles 
 19. CI exercises native binaries, installer tests including both CMD and PS1 and self-update. A stable version tag stages draft release; publish only after success. No bypass on failure.
 
 20. Publish the CLI, package, skill and native installers as Spotlight. Use spotlight for the executable, repository path and skill directory. Existing TypeScript demos run unchanged. Preserve published history and the v0.1.0 release.
+
+21. Use the supplied banner in the README and as the GitHub social preview. Use the light and dark logos for the corresponding reader themes, the light logo for application icons and the dark logo for the GitLab avatar.
+22. Use amber and cyan for the CLI, private sign-in viewer, terminal and recording cues. Preserve machine-readable CLI output, the private viewer boundary and clean screenshots. Ship the viewer artwork with both source and standalone builds.

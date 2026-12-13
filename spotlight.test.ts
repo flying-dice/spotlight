@@ -74,6 +74,15 @@ test("offline help and safe skill installation", async () => {
       env: { ...process.env, HOME: scratch, USERPROFILE: scratch },
     })
   const help = invoke("--help").stdout.toString()
+  const tinted = Bun.spawnSync([...launch, "--help"], {
+    env: { ...process.env, NO_COLOR: "", FORCE_COLOR: "1" },
+  }).stdout.toString()
+  expect(tinted).toContain("\x1b[38;2;255;181;62m")
+  expect(tinted).toContain("\x1b[38;2;74;202;255m")
+  expect(
+    Bun.spawnSync([...launch, "--help"], { env: { ...process.env, NO_COLOR: "1" } }).stdout.toString(),
+  ).not.toContain("\x1b[")
+
   for (const term of [
     "install-skill",
     "caption",
@@ -228,6 +237,12 @@ test("interactive web login hands the session to the recording", async () => {
       expect((await fetch(new URL("/", url))).status).toBe(404)
       expect((await fetch(new URL("/wrong/frame", url))).status).toBe(404)
       expect(await (await fetch(url)).text()).toContain("Resume")
+      for (const theme of ["light", "dark"]) {
+        const icon = await fetch(url + theme + ".jpg")
+        expect(icon.headers.get("Content-Type")).toBe("image/jpeg")
+        expect((await icon.bytes()).length).toBeGreaterThan(10000)
+      }
+      expect((await fetch(new URL("/dark.jpg", url))).status).toBe(404)
       const frame = await fetch(url + "frame")
       expect(frame.headers.get("Cache-Control")).toContain("no-store")
       expect(frame.headers.get("Content-Type")).toBe("image/jpeg")
@@ -277,5 +292,7 @@ test("Spotlight package, help and skill use the same name", async () => {
   const help = Bun.spawnSync([...launch, "--help"]).stdout.toString()
   expect(help).toContain("Spotlight")
   expect(help).toContain("github:flying-dice/spotlight")
-  expect(await Bun.file(join(import.meta.dir, "skills/spotlight/SKILL.md")).text()).toContain("name: spotlight")
+  expect(await Bun.file(join(import.meta.dir, "skills/spotlight/SKILL.md")).text()).toContain(
+    "name: spotlight",
+  )
 })

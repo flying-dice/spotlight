@@ -1,6 +1,6 @@
 {
   "name": "spotlight",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "bin": {
     "spotlight": "./spotlight.ts"
   },
@@ -17,7 +17,8 @@
     "spotlight.ts",
     "examples",
     "skills",
-    "README.md"
+    "README.md",
+    "brand"
   ],
   "types": "./spotlight.ts",
   "engines": {

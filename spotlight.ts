@@ -6,7 +6,25 @@ import { brotliDecompressSync } from "node:zlib"
 
 // The compiler replaces this line with file imports. Keep Playwright's on-disk layout.
 const embedded: Record<string, string> = {}
-const VERSION = "0.1.1"
+import lightLogo from "./brand/light.jpg" with { type: "file" }
+import darkLogo from "./brand/dark.jpg" with { type: "file" }
+const VERSION = "0.1.2"
+const amber = "#ffb53e"
+const cyan = "#4acaff"
+function accent(text: string, color: string) {
+  if (
+    process.env.NO_COLOR ||
+    process.env.FORCE_COLOR === "0" ||
+    (!process.stdout.isTTY && !process.env.FORCE_COLOR)
+  )
+    return text
+  const rgb = color
+    .slice(1)
+    .match(/../g)!
+    .map((pair) => parseInt(pair, 16))
+    .join(";")
+  return "\x1b[38;2;" + rgb + "m" + text + "\x1b[0m"
+}
 const root = import.meta.dir
 const browserFile = "@sparticuz/chromium/bin/chromium.br"
 const scalarFile = "@scalar/api-reference/dist/browser/standalone.js"
@@ -64,7 +82,15 @@ async function compile() {
       ),
     )
     const result = Bun.spawnSync(
-      [process.execPath, "build", "--compile", temp, "--outfile", join(root, "dist/spotlight")],
+      [
+        process.execPath,
+        "build",
+        "--compile",
+        temp,
+        ...(process.platform === "win32" ? ["--windows-icon=" + join(root, "brand/spotlight.ico")] : []),
+        "--outfile",
+        join(root, "dist/spotlight"),
+      ],
       { stdout: "inherit", stderr: "inherit" },
     )
     if (!result.success) throw Error("Compilation failed")
@@ -256,8 +282,8 @@ const destinations = new Map([
   ["copilot", ".copilot"],
 ])
 
-const usage = `Spotlight — record a browser or Scalar API walkthrough
-  spotlight [--interactive] my-demo.ts [output.webm]
+const usage = `${accent("Spotlight", amber)} — ${accent("Web, API and terminal demos", cyan)}
+  ${accent("spotlight", cyan)} [--interactive] my-demo.ts [output.webm]
   spotlight --version
   spotlight self-update [--check]
   spotlight install-skill TOOL [--project] [--dry-run] [--force]
@@ -352,12 +378,12 @@ async function controls(page: any) {
     host.style.cssText += ';visibility:var(--spotlight-visibility,visible)!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;background:transparent!important;border:none!important'
     const root = host.attachShadow({mode:'closed'})
     root.innerHTML = '<style>' +
-      'div{position:absolute;bottom:5%;font:600 19px/1.35 system-ui;color:white;background:#11182cf5;border:1px solid #ffffff40;border-radius:14px;padding:11px 19px;box-shadow:0 5px 22px #0003;overflow-wrap:anywhere}' +
-      'div:empty{display:none}#caption{left:4%;max-width:57%}#key{right:4%;color:#86f7df;max-width:26%}' +
+      'div{position:absolute;bottom:5%;font:600 19px/1.35 system-ui;color:white;background:#0e1017f5;border:1px solid #ffffff36;border-radius:10px;padding:11px 19px;box-shadow:0 5px 22px #0003;overflow-wrap:anywhere}' +
+      'div:empty{display:none}#caption{border-left:5px solid ${amber};left:4%;max-width:57%}#key{right:4%;color:${cyan};border-color:${cyan}80;max-width:26%}' +
       'svg{position:absolute;left:-3px;top:-3px;filter:drop-shadow(0 2px 3px #0006)}' +
-      'i{position:absolute;left:-23px;top:-23px;width:40px;height:40px;border:3px solid #16dfbb;border-radius:50%;background:#16dfbb40;opacity:0}' +
+      'i{position:absolute;left:-23px;top:-23px;width:40px;height:40px;border:3px solid ${amber};border-radius:50%;background:${amber}40;opacity:0}' +
       '</style><div id="caption"></div><div id="key"></div><i></i>' +
-      '<svg width="30" height="36" viewBox="0 0 30 36"><path d="M3 3L26 19L16 20L22 31L16 34L10 22L3 29Z" fill="#101934" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>'
+      '<svg width="30" height="36" viewBox="0 0 30 36"><path d="M3 3L26 19L16 20L22 31L16 34L10 22L3 29Z" fill="#10121a" stroke="${cyan}" stroke-width="2.4" stroke-linejoin="round"/></svg>'
     const pointer = root.querySelector('svg'), ring = root.querySelector('i')
     let timeout
     function position(x, y) {
@@ -978,14 +1004,14 @@ async function openTerminal(
   const html = `<!doctype html><meta charset="utf-8"><title>Terminal</title>
     <style>
       body { margin:0; height:100vh; display:grid; place-items:center;
-        background:linear-gradient(125deg,#122f3e,#17192e 68%,#342645); color:#e3e9f4 }
-      main { background:#0b1120; border:1px solid #ffffff30; border-radius:16px;
+        background:radial-gradient(ellipse at 65% 0%,#563915,transparent 52%),radial-gradient(ellipse at 0% 100%,#10364b,transparent 50%),#0d0f15; color:#e3e9f4 }
+      main { background:#0d1017; border:1px solid #ffffff30; border-radius:16px;
         box-shadow:0 28px 60px #0007; overflow:hidden }
-      header { background:#172033; padding:14px; text-align:center; position:relative;
+      header { color:${amber};background:#191d28; padding:14px; text-align:center; position:relative;
         font:600 16px/22px system-ui; max-width:960px; margin:auto; white-space:nowrap;
         overflow:hidden; text-overflow:ellipsis }
       header::before { content:""; position:absolute; left:22px; top:20px; width:11px; height:11px;
-        background:#f78986; border-radius:50%; box-shadow:19px 0 #f7c568,38px 0 #68dbb2 }
+        background:#f78986; border-radius:50%; box-shadow:19px 0 ${amber},38px 0 ${cyan} }
       section { padding:20px 24px }
     </style>
     <main data-testid="terminal"><header></header><section aria-label="Terminal session"></section></main>`
@@ -1005,8 +1031,8 @@ async function openTerminal(
     const term = new Terminal({
       cols: 94, rows: 22, fontSize: 19, lineHeight: 1.13, fontFamily: 'Consolas, monospace',
       cursorStyle: 'bar', cursorWidth: 3, screenReaderMode: true,
-      theme: { background:'#0b1120', foreground:'#e3e9f4', cursor:'#76ebc6',
-        green:'#76ebc6', blue:'#82b7ff', cyan:'#7ddded', red:'#ff858c', yellow:'#ffda86' }
+      theme: { background:'#0d1017', foreground:'#e3e9f4', cursor:'${amber}',
+        green:'#76ebc6', blue:'#82b7ff', cyan:'${cyan}', red:'#ff858c', yellow:'${amber}' }
     })
     term.open(document.querySelector('section'))
     term.focus()
@@ -1128,18 +1154,30 @@ async function openTerminal(
 async function interactiveLogin(page: any): Promise<void> {
   const path = "/" + crypto.randomUUID() + "/"
   const viewer = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Spotlight · Sign in</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="light.jpg" type="image/jpeg">
   <style>
-    body{margin:0;background:#161922;color:#fff;font:16px system-ui}
-    header{display:flex;align-items:center;gap:1.5rem;padding:12px 3vw}
-    output{color:#c7d1e6;overflow-wrap:anywhere}
-    button{margin-left:auto;padding:8px 20px;border:0;border-radius:6px;background:#8ae5bc;font:inherit}
-    img{display:block;margin:auto;max-width:100%;max-height:calc(100vh - 76px)}
+    *{box-sizing:border-box}
+    body{margin:0;display:grid;height:100dvh;grid-template-rows:auto minmax(0,1fr);background:#0d0f15;color:#f9fafb;font:16px system-ui}
+    header{display:flex;align-items:center;gap:18px;padding:12px 3vw;border-bottom:1px solid #343943}
+    strong{display:flex;align-items:center;gap:8px;font-size:21px;color:${amber}}
+    strong img{width:54px;height:54px;border-radius:50%}
+    output{color:${cyan};overflow-wrap:anywhere;font-size:15px}
+    small{color:#f3f4fa;display:block;margin-bottom:3px;font-size:15px}
+    button{margin-left:auto;padding:11px 21px;border:0;border-radius:8px;background:${amber};color:#0d0f15;font:600 16px system-ui;cursor:pointer}
+    button:disabled{opacity:.5;cursor:wait}
+    button:focus-visible{outline:3px solid ${cyan};outline-offset:3px}
+    main{min-height:0;display:grid;place-items:center;grid-template-rows:minmax(0,1fr);padding:16px}
+    #screen{display:block;max-width:100%;max-height:100%;outline:1px solid #414958;box-shadow:0 10px 40px #0007}
+    #screen:focus{outline-color:${cyan}}
+    @media(max-width:680px){header{flex-wrap:wrap;gap:6px}header div{order:3;width:100%}strong img{width:40px;height:40px}}
   </style>
-  <header><strong>Recording paused</strong><output>Sign in, then select Resume.</output>
+  <header><strong><img src="dark.jpg" alt="">Spotlight</strong>
+    <div><small>Recording paused</small><output>Sign in, then select Resume.</output></div>
     <button data-testid="resume" disabled>Resume</button></header>
-  <img tabindex="0" draggable="false" data-testid="screen" alt="Sign in here. Press Escape to focus Resume.">
+  <main><img id="screen" tabindex="0" draggable="false" data-testid="screen" alt="Sign in here. Press Escape to focus Resume."></main>
   <script>
-    const image = document.querySelector("img"), resume = document.querySelector("button")
+    const image = document.querySelector("#screen"), resume = document.querySelector("button")
     const statusLine = document.querySelector("output")
     let queue = Promise.resolve(), finished = false
     function finish(message) {
@@ -1201,11 +1239,15 @@ async function interactiveLogin(page: any): Promise<void> {
         "Cache-Control": "no-store",
         "Referrer-Policy": "same-origin",
         "Content-Security-Policy":
-          "default-src 'none'; frame-ancestors 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'",
+          "default-src 'none'; frame-ancestors 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'",
       }
       try {
         if (request.method === "GET" && route === path)
           return new Response(viewer, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } })
+        if (request.method === "GET" && (route === path + "light.jpg" || route === path + "dark.jpg"))
+          return new Response(Bun.file(route === path + "light.jpg" ? lightLogo : darkLogo), {
+            headers: { ...headers, "Content-Type": "image/jpeg" },
+          })
         if (request.method === "GET" && route === path + "frame")
           return new Response(await page.screenshot({ type: "jpeg", quality: 80 }), {
             headers: { ...headers, "Content-Type": "image/jpeg", "X-Site": new URL(page.url()).origin },
@@ -1229,7 +1271,10 @@ async function interactiveLogin(page: any): Promise<void> {
     },
   })
   try {
-    console.log("Open this private link to sign in, then select Resume:", server.url.origin + path)
+    console.log(
+      accent("Open this private link to sign in, then select Resume:", amber),
+      accent(server.url.origin + path, cyan),
+    )
     await done.promise
   } finally {
     page.off("close", closed)

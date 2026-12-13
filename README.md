@@ -1,4 +1,9 @@
-# Spotlight
+![Spotlight — Delightful Web, API and Terminal demos](brand/banner.jpg)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/dark.jpg">
+  <img align="right" width="88" height="88" src="brand/light.jpg" alt="Spotlight">
+</picture>
 
 Record a website, a REST API in Scalar, or a real terminal with a short TypeScript file. Spotlight writes silent **1440 × 1080 (4:3)** WebM video and PNG screenshots. Cursor movement, clicks, typing counts, keyboard shortcuts, captions and zoom are illustrated as the script runs.
 
@@ -17,7 +22,7 @@ Select a preview to open its full-resolution WebM. These recordings use local fi
 
 ## Install
 
-Spotlight installers require v0.1.1 or newer. If the latest release is still v0.1.0, use the Bun command above. Download a [standalone release](https://github.com/flying-dice/spotlight/releases/latest) or use one of the installers. Each selects the native executable, verifies its SHA-256 against the matching release checksum, and installs into `~/.local/bin`. Add that directory to your PATH if needed. No administrator access or Bun installation is required for the native build. Linux needs standard Chromium system libraries and fonts.
+Download a [standalone release](https://github.com/flying-dice/spotlight/releases/latest) or use one of the installers. Each selects the native executable, verifies its SHA-256 against the matching release checksum, and installs into `~/.local/bin`. Add that directory to your PATH if needed. No administrator access or Bun installation is required for the native build. Linux needs standard Chromium system libraries and fonts.
 
 ### Linux x64 and macOS (Apple Silicon or Intel)
 
@@ -40,7 +45,7 @@ curl.exe -fsSLo install.cmd https://github.com/flying-dice/spotlight/releases/la
 install.cmd
 ```
 
-Review downloaded scripts before running them. CMD checks the pinned PowerShell installer before invoking it. For a specific release, pass `--version v0.1.1` to Bash or `-Version v0.1.1` to either Windows installer. Change the destination with `--install-dir DIR` or `-InstallDir DIR`.
+Review downloaded scripts before running them. CMD checks the pinned PowerShell installer before invoking it. For a specific release, pass `--version v0.1.2` to Bash or `-Version v0.1.2` to either Windows installer. Change the destination with `--install-dir DIR` or `-InstallDir DIR`.
 
 ## Update the standalone CLI
 
@@ -50,7 +55,7 @@ spotlight self-update --check
 spotlight self-update
 ```
 
-The updater checks the latest published stable GitHub release, verifies the checksum and executable version, and refuses downgrades. It needs write access to the installation directory. Windows keeps the previous executable as `spotlight.exe.previous`. Bun users can pin a release with `bunx github:flying-dice/spotlight#v0.1.1 my-demo.ts`.
+The updater checks the latest published stable GitHub release, verifies the checksum and executable version, and refuses downgrades. It needs write access to the installation directory. Windows keeps the previous executable as `spotlight.exe.previous`. Bun users can pin a release with `bunx github:flying-dice/spotlight#v0.1.2 my-demo.ts`.
 
 ## Sign in before recording
 

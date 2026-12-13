@@ -95,3 +95,9 @@ Feature: Record a demonstration from a script
     When I install the spotlight package and open its help
     Then the executable, entry point, help and bundled skill agree on the name spotlight
     And existing web, API and terminal scripts run unchanged
+
+  @AC21 @AC22
+  Scenario: Recognize Spotlight across the CLI and private viewer
+    When I use terminal help and open the sign-in viewer
+    Then the help has amber and cyan accents and the viewer shows the packaged logo
+    And redirected help and version output are plain text
