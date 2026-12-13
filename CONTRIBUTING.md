@@ -74,6 +74,6 @@ bun test-update.ts dist
 
 Open a pull request against `main` on the [GitHub mirror](https://github.com/flying-dice/spotlight/pulls) or a merge request on the primary GitLab project if you have access. Describe the user-visible change, link any related issue and list the checks you ran, including any platform you could not test. Keep unrelated changes and generated build files out of the diff.
 
-Maintainers integrate changes in GitLab and mirror them to GitHub. A version tag matching `package.json` starts a draft release. The workflow verifies the native builds, installers, updater and release checksums before publication. Leave tagging and publishing to the maintainers.
+Maintainers integrate changes in GitLab. To release, bump `version` in `package.json` in a merge request, then run the manual `release` job on the resulting `main` pipeline. It fast-forwards GitHub `main` and pushes a matching `v` tag, which starts a draft release. The workflow verifies the native builds, installers, updater and release checksums before publication. Leave tagging and publishing to the maintainers.
 
 Spotlight uses the [MIT License](LICENSE). Only contribute code and media you have permission to share.
