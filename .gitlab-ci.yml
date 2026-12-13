@@ -1,0 +1,12 @@
+include:
+  - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.1.0
+
+# Placeholder: GitLab needs one ordinary job outside .pre/.post for Barricade to run.
+# Only checks the runtime image starts; real build/record checks live in .github/workflows/native.yml.
+smoke:
+  stage: test
+  image: node:24-bookworm-slim
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - node --version
