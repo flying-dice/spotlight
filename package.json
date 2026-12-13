@@ -1,0 +1,23 @@
+{
+  "name": "demoscript",
+  "version": "0.1.0",
+  "bin": {
+    "demoscript": "./demoscript.ts"
+  },
+  "scripts": {
+    "build": "bun demoscript.ts --compile",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/linux-x64": "4.1.0",
+    "@scalar/api-reference": "1.88.0",
+    "@sparticuz/chromium": "158.0.1",
+    "playwright-core": "1.66.0"
+  },
+  "files": [
+    "demoscript.ts",
+    "examples",
+    "skills",
+    "README.md"
+  ]
+}

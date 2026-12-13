@@ -1,0 +1,44 @@
+# ../requirements/index.md
+Feature: Record a demonstration from a script
+
+  @AC1
+  Scenario: Replay a search
+    Given a search page with a result for "oranges"
+    When I record a TypeScript demo that searches for "oranges"
+    Then the WebM plays from the search page through the matching result
+
+  @AC2
+  Scenario: Follow the interaction
+    When I record a move to the field, click, typing "oranges" and pressing Enter
+    Then successive frames show pointer travel, a click indicator, partial and complete text and an Enter cue
+
+  @AC3
+  Scenario: Demonstrate a live API
+    Given an OpenAPI document describing a running fruit API
+    When I record an API demo that sends a request through Scalar
+    Then the video shows the local reference and the response returned by the fruit API
+
+  @AC4
+  Scenario: Diagnose incomplete input
+    When I run a script with no target
+    Then the command exits unsuccessfully and identifies the missing target
+
+  @AC5
+  Scenario: Distribute the recorder
+    Given a TypeScript demo recorded with the executable Bun script
+    When I run the same demo with the compiled binary on Linux x64 without Bun, Node, installed browsers, encoders or package caches
+    Then it produces a playable WebM without downloading dependencies
+
+  @AC6
+  Scenario: Author a demo using the skill
+    Given Claude in WSL has the skill and a description of a running API
+    When I ask Claude to create and record an API demo
+    Then its OpenAPI document has a descriptive title, operation summary and realistic example
+    And its recording shows the demonstrated API response
+
+
+  @AC7
+  Scenario: Reject an unknown command before launching the browser
+    Given a TypeScript demo with a target and steps containing an unknown command on line 2
+    When I run the demo
+    Then the diagnostic identifies line 2 and no video is created

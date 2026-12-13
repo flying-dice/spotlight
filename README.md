@@ -1,0 +1,54 @@
+# DemoScript
+
+Turn a short TypeScript file into a silent, captioned 1280 × 720 WebM. The same commands drive a website or a local Scalar API reference. Cursor travel, clicks, typing counts and keyboard shortcuts appear in the video.
+
+## Run
+
+On Linux x64 (including Ubuntu in WSL), install Bun and run this from the folder containing your script.
+
+```sh
+bunx github:flying-dice/demoscript my-demo.ts
+```
+
+Bun fetches the package and its pinned dependencies on first use. Chromium, FFmpeg, Playwright and the Scalar browser bundle are included. Use a standard Linux desktop or WSL installation with Chromium system libraries and fonts. Allow several hundred MB of free space. A second argument sets the output path. Existing files are protected.
+
+Save this as **my-demo.ts** for a first run with no external website.
+
+```ts
+export default {
+  url: "data:text/html,<h1>Shopping list</h1><input placeholder='Add an item'>",
+  steps: `
+    caption Add an item to the list
+    click role=textbox
+    type Oranges
+    press Tab
+    caption The item is ready
+  `
+}
+```
+
+See [the agent skill](skills/demoscript/SKILL.md) for the command reference and target syntax. Copy the skills/demoscript folder to your agent's skills directory. Scripts export data for the interpreter and can optionally use dispose() to close a test fixture. The driver translates targets and actions to Playwright. A future driver can implement the same interface.
+
+## Record a REST API
+
+[Market inventory](examples/api.ts) and [Bookshop](examples/books.ts) include disposable local APIs. The recorder starts Scalar on a temporary loopback port, loads the OpenAPI object and routes browser requests to the first server's origin and base path. Use an absolute URL. Redirects outside that scope are blocked. Every API demo must send a request and wait for its result. HTTP error responses can be demonstrated. Transport errors fail the recording.
+
+```sh
+bun install --frozen-lockfile
+./demoscript.ts examples/web.ts
+./demoscript.ts examples/api.ts
+./demoscript.ts examples/books.ts
+```
+
+## Build and verify
+
+```sh
+bun test
+bun run build
+DEMOSCRIPT="$PWD/dist/demoscript" bun test
+./dist/demoscript my-demo.ts output.webm
+```
+
+The Linux binary bundles Bun and the runtime assets. It unpacks into a private temporary directory on each run. That filesystem must allow execution. No package installation or browser download is needed on the destination machine. Third-party components retain their respective licenses. Check their redistribution terms before sharing a compiled build.
+
+Only run trusted TypeScript and trusted sites. Scripts execute locally with your account's permissions. The browser is automated in headless mode. Use isolated test data and review the recording before sharing it. Page contents, including field values and API responses, remain visible. Browser chrome, other tabs, audio and OS dialogs are outside the recording. A page navigation clears captions. Use the DSL for all illustrated actions.
