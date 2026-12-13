@@ -473,6 +473,7 @@ test("reject invalid viewports before launching the browser", async () => {
     `{${size},deviceScaleFactor:5}`,
     `{${size},mobile:"yes"}`,
     `{${size},hasTouch:true}`,
+    `{${size},"":true}`,
   ]) {
     await Bun.write(join(scratch, "bad-viewport.ts"), `export default {url:"about:blank",viewport:${viewport},steps:"wait 1"}`)
     const result = await run("bad-viewport.ts")
@@ -545,7 +546,7 @@ test("phone viewport records the full portrait frame with touch taps", async () 
         await page.getByRole("button").click()
         const seen = await page.locator("output").innerText()
         if (seen !== "402 874 3 touch true true") throw Error("Unexpected device: " + seen)
-        try { await capture.caption("Sideways", { placement: "left" }); throw Error("accepted placement") }
+        try { await capture.caption("Sideways", { placement: "left" }); throw Error("invalid option was accepted") }
         catch (error) { if (!/placement/.test(error.message)) throw error }
         await capture.caption("")
         await capture.wait(700)

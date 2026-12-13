@@ -290,6 +290,7 @@ const destinations = new Map([
 
 const usage = `${accent("Spotlight", amber)} — ${accent("Web, API and terminal demos", cyan)}
   ${accent("spotlight", cyan)} [--interactive] my-demo.ts [output.webm]
+  Set viewport: { width, height, deviceScaleFactor, mobile } beside url for phone sizes.
   spotlight --version
   spotlight self-update [--check]
   spotlight install-skill TOOL [--project] [--dry-run] [--force]
@@ -301,8 +302,6 @@ codex       ~/.agents/skills       .agents/skills
 claude      ~/.claude/skills       .claude/skills
 gemini      ~/.gemini/skills       .gemini/skills
 copilot     ~/.copilot/skills      .github/skills
-
-Set viewport: { width, height, deviceScaleFactor, mobile } beside url for phone sizes.
 
 The installer adds spotlight/SKILL.md to the selected skills directory.
 --project uses the current directory. --dir specifies a custom skills root.
@@ -368,7 +367,6 @@ try {
 }
 
 // Playwright is loaded at runtime by the standalone recorder.
-export type CaptionOptions = { placement?: "top" | "bottom" }
 async function controls(page: any, touch = false) {
   type Target = string | import("playwright-core").Locator
   const locate = (target: Target) => (typeof target === "string" ? page.locator(target) : target)
@@ -433,7 +431,7 @@ async function controls(page: any, touch = false) {
   })
   let x = 48,
     y = 48
-  const cue = async (kind: "caption" | "key", text: string, placement?: string) => {
+  const cue = async (kind: "caption" | "key", text: string, placement?: CaptionOptions["placement"]) => {
     await page.evaluate(
       (detail: object) => {
         window.dispatchEvent(new CustomEvent("demo-cue", { detail }))
@@ -448,18 +446,23 @@ async function controls(page: any, touch = false) {
     await cue("caption", text, placement)
   }
   // Touch has no hovering pointer: bring the target into view and remember where the finger lands.
-  async function move(target: Target, useMouse = !touch) {
+  async function center(target: Target) {
     const element = locate(target)
     await element.scrollIntoViewIfNeeded()
     const box = await element.boundingBox()
     if (!box) throw new Error("Cannot move to a hidden target")
-    const dx = box.x + box.width / 2 - x,
-      dy = box.y + box.height / 2 - y
-    if (!useMouse) {
-      x += dx
-      y += dy
-      return wait(160)
-    }
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+  async function move(target: Target) {
+    if (!touch) return glide(target)
+    const point = await center(target)
+    x = point.x
+    y = point.y
+    await wait(160)
+  }
+  async function glide(target: Target) {
+    const point = await center(target)
+    const dx = point.x - x, dy = point.y - y
     const frames = Math.min(36, Math.ceil(Math.hypot(dx, dy) / 23) + 9)
     for (let i = 1; i <= frames; i++) {
       const t = (1 - Math.cos((Math.PI * i) / frames)) / 2
@@ -481,10 +484,10 @@ async function controls(page: any, touch = false) {
   }
   // Playwright has no touch drag, so drags use the mouse in every mode.
   async function drag(from: Target, to: Target) {
-    await move(from, /* useMouse */ true)
+    await glide(from)
     await down()
     try {
-      await move(to, /* useMouse */ true)
+      await glide(to)
     } finally {
       await page.mouse.up()
     }
@@ -1196,6 +1199,7 @@ export interface DemoPage extends Queries {
   keyboard: { type(text: string): Promise<void>; press(key: string): Promise<void> }
   scroll(dy: number): Promise<void>
 }
+export type CaptionOptions = { placement?: "top" | "bottom" }
 export interface DemoContext {
   page: DemoPage
   capture: {
@@ -1224,7 +1228,7 @@ function validateViewport(value: unknown): Required<Viewport> {
   if (!apiObject(value)) throw TypeError("viewport must be an object with width and height")
   const options = ["width", "height", "deviceScaleFactor", "mobile"]
   const extra = Object.keys(value).find((key) => !options.includes(key))
-  if (extra) throw TypeError("Unknown viewport option: " + extra)
+  if (extra !== undefined) throw TypeError("Unknown viewport option: " + extra)
   const { width, height, deviceScaleFactor = 1, mobile = false } = value
   const [minPixels, maxPixels, maxScale] = [240, 3840, 4]
   function pixels(name: string, size: unknown) {

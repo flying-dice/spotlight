@@ -4,7 +4,8 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width,i
   body{margin:0;min-height:100dvh;background:#f6f5ee;color:#152d30;font:18px system-ui}
   h1{margin:0;padding:104px 20px 12px;font-size:30px}
   li{display:flex;align-items:center;justify-content:space-between;margin:10px 16px;padding:14px 18px;background:#fff;border-radius:16px;list-style:none}
-  ul{padding:0}button{font:600 17px system-ui;border:0;border-radius:12px;padding:12px 20px;background:#108775;color:#fff}
+  ul{padding:0}
+  button{font:600 17px system-ui;border:0;border-radius:12px;padding:12px 20px;background:#108775;color:#fff}
   nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-around;padding:14px 0 30px;background:#152d30;color:#fff}
 </style>
 <h1>Fruit market</h1>
