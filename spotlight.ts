@@ -8,7 +8,7 @@ import { brotliDecompressSync } from "node:zlib"
 const embedded: Record<string, string> = {}
 import lightLogo from "./brand/light.jpg" with { type: "file" }
 import darkLogo from "./brand/dark.jpg" with { type: "file" }
-const VERSION = "0.1.2"
+const VERSION = "0.2.0"
 const amber = "#ffb53e"
 const cyan = "#4acaff"
 function accent(text: string, color: string) {
@@ -27,13 +27,13 @@ function accent(text: string, color: string) {
 }
 const root = import.meta.dir
 const browserFile = "@sparticuz/chromium/bin/chromium.br"
-const scalarFile = "@scalar/api-reference/dist/browser/standalone.js"
+
 const encoder = "@ffmpeg-installer/linux-x64/ffmpeg"
 
 const linuxBundle = process.platform === "linux" && process.arch === "x64"
 const termJs = "@xterm/xterm/lib/xterm.js"
 const termCss = "@xterm/xterm/css/xterm.css"
-const bundled = !!embedded[scalarFile]
+const bundled = !!embedded[termJs]
 const normalize = (value: string) => value.replaceAll("\\", "/")
 
 // Playwright's pinned registry selects the native shell and video encoder for this host.
@@ -54,7 +54,7 @@ async function nativeTools(pw: string) {
 async function compile() {
   const assets = new Map<string, string>()
   const modules = join(root, "node_modules")
-  const common = [scalarFile, termJs, termCss]
+  const common = [termJs, termCss]
   if (linuxBundle) common.push(browserFile, encoder)
   for (const name of common) assets.set(name, join(modules, name))
   async function tree(dir: string, prefix: string) {
@@ -105,12 +105,12 @@ async function record(input: string, output?: string, interactive = false) {
   if (!existsSync(script)) throw Error("Missing demo script " + script)
 
   const work = mkdtempSync(join(tmpdir(), "spotlight-"))
-  let browser, site, demo, verifyApi, session, context
+  let browser, demo, verifyApi, session, context
   try {
     demo = (await import(script)).default
-    if (!demo || [demo.url, demo.openapi, demo.terminal].filter(Boolean).length !== 1)
+    if (!demo || [demo.url, demo.api, demo.openapi, demo.terminal].filter(Boolean).length !== 1)
       throw Error(
-        "Export a default object with one target (url, openapi or terminal) and async run({page, capture})",
+        "Export a default object with one target (url, api, openapi or terminal) and async run({page, capture})",
       )
     if (demo.run !== undefined && (typeof demo.run !== "function" || demo.steps !== undefined))
       throw Error("Supply either async run or legacy steps")
@@ -122,7 +122,8 @@ async function record(input: string, output?: string, interactive = false) {
       if (typeof Bun.Terminal !== "function") throw Error("Terminal demos require Bun 1.4.5 or later")
       if (!demo.run) throw Error("Terminal demos require async run")
     }
-    const play = demo.run === undefined ? parse(demo.steps, !!demo.openapi) : undefined
+    const plan = demo.api || demo.openapi ? prepareApi(demo) : undefined
+    const play = demo.run === undefined ? parse(demo.steps, !!plan) : undefined
     const videoEnabled = demo.video !== false
     if (videoEnabled && existsSync(destination)) throw Error("Output already exists: " + destination)
     if (videoEnabled) mkdirSync(dirname(destination), { recursive: true })
@@ -198,11 +199,8 @@ async function record(input: string, output?: string, interactive = false) {
       page.once("domcontentloaded", () => init?.dispose?.().catch(() => {}))
     }
     const helpers = await controls(page)
-    if (demo.openapi) {
-      site = scalarSite(demo.openapi, new Uint8Array(await asset(scalarFile).arrayBuffer()))
-      verifyApi = await routeApi(page, demo.openapi, site.url.href)
-    }
-    if (demo.terminal)
+    if (plan) verifyApi = await openApiView(page, plan)
+    else if (demo.terminal)
       session = await openTerminal(
         page,
         helpers,
@@ -210,14 +208,13 @@ async function record(input: string, output?: string, interactive = false) {
         await asset(termJs).text(),
         await asset(termCss).text(),
       )
-    else await page.goto(site?.url.href ?? start, { waitUntil: "domcontentloaded" })
-    if (site) await page.locator("#app h1").first().waitFor()
+    else await page.goto(start, { waitUntil: "domcontentloaded" })
     if (videoEnabled) await helpers.wait(800)
-    const driver = playwrightDriver(page, helpers)
+    const driver = playwrightDriver(page, helpers, plan)
     if (play) await play(driver)
     else
       await demo.run({
-        ...domAdapter(page, helpers, driver, destination, !!demo.openapi),
+        ...domAdapter(page, helpers, driver, destination, !!plan),
         terminal: session?.terminal,
       })
     if (videoEnabled) await helpers.wait(1500)
@@ -236,7 +233,6 @@ async function record(input: string, output?: string, interactive = false) {
     copyFileSync(path, destination, constants.COPYFILE_EXCL)
     console.log(destination)
   } finally {
-    site?.stop(true)
     try {
       try {
         await session?.close()
@@ -483,76 +479,520 @@ async function controls(page: any) {
   return { move, click, type, press, caption: (text: string) => cue("caption", text), wait, scroll, drag }
 }
 
-function apiTarget(spec: any) {
-  const url = spec?.servers?.[0]?.url
-  if (typeof url !== "string" || !/^https?:\/\//i.test(url) || !URL.canParse(url))
-    throw new Error("OpenAPI servers[0].url must be an absolute HTTP or HTTPS URL")
-  return new URL(url)
+export interface ApiConfig {
+  title: string
+  baseUrl: string
+  operations: ApiOperation[]
+}
+export interface ApiOperation {
+  id: string
+  summary: string
+  description?: string
+  method?: string
+  path: string
+  params?: Record<string, string>
+  query?: Record<string, string>
+  headers?: Record<string, string>
+  body?: unknown // A JSON value chosen by the demo, or literal request text.
+  graphql?: string
+  variables?: Record<string, unknown>
+}
+type ApiField = { name: string; kind: "path" | "query" | "header"; value: string; required: boolean }
+type PreparedOperation = {
+  id: string
+  summary: string
+  description: string
+  method: string
+  path: string
+  fields: ApiField[]
+  body?: string
+  bodyRequired?: boolean
+  graphql?: string
+  variables?: string
+}
+type ApiEdits = { values: string[]; body?: string; graphql?: string; variables?: string }
+
+function apiObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+function apiUrl(base: URL, path: string) {
+  const prefix = base.pathname.replace(/\/$/, "")
+  const invalid = () => new TypeError("Invalid API path outside the configured base")
+  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || /[\\#\r\n\t]/.test(path))
+    throw invalid()
+  const route = path.split("?")[0]
+  // Reject dot segments and escaped separators before URL parsing can normalize them.
+  if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)|%2f|%5c|%25(?:2e|2f|5c)/i.test(route)) throw invalid()
+  const url = new URL(base.origin + prefix + path)
+  if (url.origin !== base.origin || !url.pathname.startsWith(prefix + "/")) throw invalid()
+  return url
 }
 
-function scalarSite(spec: any, js: Uint8Array) {
-  apiTarget(spec)
-  const content = JSON.stringify(spec).replaceAll("<", "\\u003c")
-  const html = `<!doctype html><meta charset="utf-8"><title>API reference</title>
-<div id="app"></div><script src="/scalar.js"></script>
-<script type="application/json" id="spec">${content}</script>
-<script>Scalar.createApiReference('#app', {
-  content: JSON.parse(document.getElementById('spec').textContent),
-  showDeveloperTools: "never", hideSearch: true, telemetry: false, withDefaultFonts: false
-})</script>`
-  return Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch(request) {
-      switch (new URL(request.url).pathname) {
-        case "/":
-          return new Response(html, { headers: { "Content-Type": "text/html" } })
-        case "/scalar.js":
-          return new Response(js, { headers: { "Content-Type": "text/javascript" } })
-        default:
-          return new Response(null, { status: 404 })
+function supportedApiMethod(method: string) {
+  return ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"].includes(method)
+}
+
+function httpOperation(op: ApiOperation): PreparedOperation {
+  const method = op.graphql !== undefined ? "POST" : (op.method ?? "GET").toUpperCase()
+  if (!supportedApiMethod(method)) throw new TypeError("Unsupported API method: " + method)
+  if (!op.id?.trim() || !op.summary?.trim()) throw new TypeError("API operations need an id and summary")
+  const fields: ApiField[] = []
+  for (const [kind, inputs] of [
+    ["path", op.params],
+    ["query", op.query],
+    ["header", op.headers],
+  ] as const)
+    for (const [name, value] of Object.entries(inputs ?? {}))
+      fields.push({ name, kind, value: String(value), required: kind === "path" })
+  const result = {
+    id: op.id,
+    summary: op.summary,
+    description: op.description ?? "",
+    method,
+    path: op.path,
+    fields,
+  }
+  if (op.graphql !== undefined)
+    return { ...result, graphql: op.graphql, variables: JSON.stringify(op.variables ?? {}) }
+  return { ...result, body: typeof op.body === "string" ? op.body : JSON.stringify(op.body, null, 2) }
+}
+
+function openApiOperations(spec: object): PreparedOperation[] {
+  // Resolve local component pointers only. Never fetch a referenced document.
+  function read(value: unknown): Record<string, unknown> {
+    if (!apiObject(value)) return {}
+    const ref = value.$ref
+    if (typeof ref !== "string") return value
+    if (!ref.startsWith("#/")) throw new TypeError("Expected a local OpenAPI reference: " + ref)
+    let node: unknown = spec
+    for (const token of ref.slice(2).split("/")) {
+      const key = token.replaceAll("~1", "/").replaceAll("~0", "~")
+      if (!apiObject(node) || !Object.hasOwn(node, key))
+        throw new TypeError("Unknown OpenAPI reference: " + ref)
+      node = node[key]
+    }
+    return apiObject(node) ? node : {}
+  }
+  function example(input: Record<string, unknown>) {
+    const schema = read(input.schema)
+    const first = Object.values(read(input.examples))[0]
+    if ("example" in input) return input.example
+    return (
+      read(first).value ??
+      schema.example ??
+      schema.default ??
+      (Array.isArray(schema.examples) ? schema.examples[0] : undefined)
+    )
+  }
+  const operations: PreparedOperation[] = []
+  for (const [path, entry] of Object.entries(read(read(spec).paths))) {
+    const item = read(entry)
+    for (const [verb, definition] of Object.entries(item)) {
+      const method = verb.toUpperCase()
+      if (!supportedApiMethod(method)) continue
+      const op = read(definition)
+      const fields = new Map<string, ApiField>()
+      for (const list of [item.parameters, op.parameters]) {
+        if (!Array.isArray(list)) continue
+        for (const parameter of list) {
+          const input = read(parameter)
+          const { name, in: kind } = input
+          if (typeof name !== "string" || (kind !== "path" && kind !== "query" && kind !== "header")) {
+            if (input.required)
+              throw TypeError("Unsupported required OpenAPI parameter: " + kind + " " + name)
+            continue
+          }
+          const required = kind === "path" || input.required === true
+          fields.set(kind + ":" + name, { name, kind, required, value: String(example(input) ?? "") })
+        }
       }
-    },
-  })
+      const request = read(op.requestBody)
+      const media = read(request.content)["application/json"]
+      const label = method + " " + path
+      operations.push({
+        id: String(op.operationId ?? label),
+        summary: String(op.summary ?? op.operationId ?? label),
+        description: String(op.description ?? item.description ?? ""),
+        method,
+        path,
+        fields: [...fields.values()],
+        body: media ? (JSON.stringify(example(read(media)), null, 2) ?? "") : undefined,
+        bodyRequired: request.required === true,
+      })
+    }
+  }
+  return operations
 }
 
-async function routeApi(page: any, spec: any, origin: string) {
-  const target = apiTarget(spec)
-  const base = target.pathname.replace(/\/$/, "")
-  const local = new URL(origin).origin
-  let failure: unknown
-  let sent = 0,
-    completed = 0
-  await page.route("**/*", async (route: any) => {
-    const request = route.request()
-    const url = new URL(request.url())
-    if (url.origin === local) return route.continue()
-    if (url.origin !== target.origin || !(url.pathname === base || url.pathname.startsWith(base + "/")))
-      return route.abort("blockedbyclient")
-    sent++
+function prepareApi(demo: { api?: ApiConfig; openapi?: object }) {
+  const { api, openapi } = demo
+  const spec = apiObject(openapi) ? openapi : {}
+  const server = Array.isArray(spec.servers) ? spec.servers[0] : undefined
+  const baseUrl = api ? api.baseUrl : apiObject(server) ? server.url : undefined
+  const source = api ? "API baseUrl" : "OpenAPI servers[0].url"
+  if (typeof baseUrl !== "string" || !/^https?:\/\//i.test(baseUrl) || !URL.canParse(baseUrl))
+    throw new TypeError(source + " must be an absolute HTTP or HTTPS URL")
+  const base = new URL(baseUrl)
+  if (base.username || base.password || base.search || base.hash)
+    throw new TypeError(source + " cannot contain credentials, a query or a fragment")
+  if (!api && (typeof spec.openapi !== "string" || !spec.openapi.startsWith("3.")))
+    throw new TypeError("Expected an OpenAPI 3 document")
+  const title = api ? api.title : apiObject(spec.info) ? spec.info.title : undefined
+  if (typeof title !== "string" || !title.trim()) throw new TypeError("Expected an API title")
+  const operations = api
+    ? Array.isArray(api.operations)
+      ? api.operations.map(httpOperation)
+      : []
+    : openApiOperations(spec)
+  if (!operations.length) throw new TypeError("Expected at least one API operation")
+  for (const { path, fields } of operations) {
+    apiUrl(base, path)
+    for (const [, name] of path.matchAll(/\{([^{}]+)\}/g))
+      if (!fields.some((field) => field.kind === "path" && field.name === name))
+        fields.push({ name, kind: "path", value: "", required: true })
+  }
+  const format = !api
+    ? "OpenAPI " + spec.openapi
+    : operations.every((op) => op.graphql !== undefined)
+      ? "GraphQL"
+      : "HTTP"
+  return { title, baseUrl, format, operations }
+}
+
+async function executeApi(baseUrl: string, op: PreparedOperation, edits: ApiEdits) {
+  const headers = new Headers()
+  const query = new URLSearchParams()
+  let path = op.path
+  for (const [index, field] of op.fields.entries()) {
+    const { name, kind, required } = field
+    const value = edits.values[index]
+    if (typeof value !== "string" || (required && !value.trim()))
+      throw new TypeError("Missing required " + kind + ": " + name)
+    if (kind === "path") path = path.replaceAll("{" + name + "}", encodeURIComponent(value))
+    if (kind === "query" && value) query.set(name, value)
+    if (kind === "header" && value) {
+      if (/^(host|connection|content-length|transfer-encoding|upgrade)$/i.test(name))
+        throw new TypeError("Unsupported API header: " + name)
+      headers.set(name, value)
+    }
+  }
+  const url = apiUrl(new URL(baseUrl), path)
+  for (const [key, value] of query) url.searchParams.set(key, value)
+  let body = op.body === undefined ? undefined : edits.body
+  if (op.bodyRequired && !body?.trim()) throw new TypeError("Missing required request body")
+  if (op.graphql !== undefined) {
+    if (!edits.graphql?.trim()) throw new TypeError("Missing required GraphQL query")
+    let variables: unknown
     try {
-      const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 })
-      await route.fulfill({
-        response,
-        headers: {
-          ...response.headers(),
-          "access-control-allow-origin": local,
-          "access-control-allow-credentials": "true",
-        },
+      variables = JSON.parse(edits.variables?.trim() || "{}")
+    } catch (cause) {
+      throw new TypeError("Invalid JSON in GraphQL variables", { cause })
+    }
+    if (!apiObject(variables)) throw new TypeError("GraphQL variables must be a JSON object")
+    body = JSON.stringify({ query: edits.graphql, variables })
+  }
+  if (body !== undefined && !headers.has("content-type")) headers.set("content-type", "application/json")
+  const start = performance.now()
+  try {
+    const response = await fetch(url, { method: op.method, headers, body, redirect: "manual" })
+    const text = await response.text()
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      elapsed: Math.round(performance.now() - start),
+      text,
+      contentType: response.headers.get("content-type") ?? "",
+    }
+  } catch (cause) {
+    throw new Error("API request failed", { cause })
+  }
+}
+
+function apiMarkup() {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Spotlight API</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--ink:#f4f6fc;--muted:#a2adc1;--line:#303747;--cyan:#62d3ff;--gold:#ffba50;--mint:#70e2bc;--mono:Consolas,"Liberation Mono",monospace}
+body{min-height:100vh;margin:0;background:radial-gradient(ellipse at 94% 13%,#16314788,transparent 53%),radial-gradient(ellipse at 0% 0%,#40291a6b,transparent 42%),#0a0e16;color:var(--ink);font:21px system-ui,sans-serif}
+main{margin:0 5%;height:88vh;display:flex;flex-direction:column}
+header,nav,h2,.bar,.endpoint,button,footer,label,.signal{display:flex;align-items:center;gap:16px}
+header{height:110px;flex:none;font-weight:600;border-bottom:1px solid #ffffff20}
+svg{flex:none}header svg{color:var(--gold)}header span{font-size:22px}
+#title{font-weight:500;color:#dce3ef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#title:before{content:"/";margin-right:18px;color:#718099}
+nav{margin-left:auto;white-space:nowrap;color:#bbcada;font-size:18px;position:relative}
+button,input,textarea{font:inherit;border:1px solid #414b60;border-radius:10px;background:#1a2231;color:inherit;padding:12px 18px}
+button{cursor:pointer;justify-content:center;font-weight:600}
+button:hover{filter:brightness(1.15)}button:disabled{opacity:.65}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+[hidden]{display:none!important}
+#menu{position:absolute;right:0;top:58px;z-index:4;padding:8px;background:#171f2e;border:1px solid #434c61;border-radius:15px;box-shadow:0 18px 70px #0009;max-height:62vh;overflow:auto;max-width:860px}
+#menu button{width:100%;border:0;justify-content:start;background:none;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#menu button:hover,#menu button:focus-visible{background:#2a374c}
+h1{font-size:53px;line-height:1.14;letter-spacing:-1.8px;margin:38px 0 10px;overflow-wrap:anywhere}
+p{margin:0;color:#b3bdcf;font-size:23px;line-height:1.45;overflow-wrap:anywhere}
+h1,p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;flex:none}
+.bar{margin:32px 0 20px;padding:13px 14px 13px 24px;background:linear-gradient(112deg,#1d2635,#151d2a);border:1px solid #3b465a;border-radius:18px;box-shadow:0 12px 45px #0002;gap:22px}
+#method{color:var(--mint);background:#163733;border:1px solid #2f6559;letter-spacing:1px;font:bold 22px var(--mono);border-radius:8px;padding:10px 15px}
+#method.post{color:var(--gold);background:#392e1f;border-color:#685131}
+.endpoint{font: bold 26px var(--mono);overflow:auto;white-space:nowrap;scrollbar-width:thin;gap:0}
+#send{margin-left:auto;flex:none;background:var(--gold);color:#171308;font-size:21px;padding:16px 26px;border:0;border-radius:11px;font-weight:700}
+section{flex:1;min-height:0;display:grid;grid-template-columns:40% minmax(0,1fr);grid-template-rows:minmax(0,1fr);background:#111722;border:1px solid #333c4d;border-radius:19px;overflow:hidden;box-shadow:0 28px 65px #0004}
+article{min-height:0;min-width:0;display:flex;flex-direction:column}
+article+article{background:#0e141f;border-left:1px solid var(--line)}
+h2{height:78px;flex:none;margin:0;padding:0 30px;font-size:23px;letter-spacing:-.3px;font-weight:600;background:#ffffff03;border-bottom:1px solid var(--line);gap:13px}
+h2 svg{color:#8597ad}#status{margin-left:auto;color:var(--mint);font: bold 20px var(--mono)}
+#status.bad{color:#ff928f}#time{font:18px var(--mono);color:var(--muted)}
+form,#response{overflow:auto;scrollbar-color:#39465a transparent;scrollbar-width:thin;min-height:0}
+form{padding:25px 30px}label{font-weight:550;margin:0 0 11px;font-size:20px;overflow-wrap:anywhere}
+small{color:var(--muted);font: 16px var(--mono);text-transform:uppercase;letter-spacing:1.2px;margin-left:auto}
+input,textarea{background:#0b101a;width:100%;font:21px/1.45 var(--mono);border:1px solid #343e51;border-radius:9px;padding:13px 16px;display:block;margin-bottom:24px;tab-size:2}
+form>:last-child{margin-bottom:0}textarea{resize:vertical;font-size:19px;color:#c2e9ff}
+footer{max-height:86px;overflow:auto;margin-top:auto;padding:21px 30px;border-top:1px solid #262e3b;font:17px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+#response{flex:1;padding:24px 0;counter-reset:line;font:22px/1.65 var(--mono)}
+.row{position:relative;padding:1px 22px 1px 79px;white-space:pre-wrap;overflow-wrap:anywhere;color:#bfc9db;transition:background .24s}
+.row:before{counter-increment:line;content:counter(line);position:absolute;left:0;width:48px;text-align:right;color:#708096;font-size:18px;line-height:36px}
+.key{color:#8bd9ff}.string{color:#93e5c6}.number{color:#ffca7b}.literal{color:#ddaaff}
+.row[data-focused]{background:linear-gradient(90deg,#ffb53e35,#ffb53e14);box-shadow:inset 4px 0 var(--gold)}
+.row[data-focused]:before{color:var(--gold)}
+.empty{height:100%;display:grid;place-content:center;justify-items:center;text-align:center;color:var(--muted);gap:20px;font:21px system-ui}
+.signal{gap:5px;height:54px}
+.signal i{height:var(--h);width:5px;background:var(--cyan);opacity:.5;border-radius:9px}
+.busy i{animation:pulse .6s ease-in-out infinite alternate;animation-delay:var(--d)}
+@keyframes pulse{to{height:12px;opacity:1}}
+</style>
+<main id="app">
+<header><svg viewBox="0 0 36 36" width="36" height="36" fill="none" stroke="currentColor" stroke-width="3"><circle cx="18" cy="18" r="16"/><path d="M13 3l9 15M28 6l-9 15M34 18H16M23 33l-9-15M8 30l9-15M2 18h18"/></svg><span>Spotlight</span><div id="title"></div>
+<nav><div id="format"></div><button id="picker" data-testid="api-picker" aria-expanded="false" hidden>Operations <svg width="16" height="10" viewBox="0 0 16 10"><path d="M1 1l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><div id="menu" hidden></div></nav></header>
+<h1></h1><p></p>
+<div class="bar"><span id="method" data-testid="api-method"></span><div class="endpoint" id="path" data-testid="api-path"></div>
+<button id="send" data-testid="api-send">Send request <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 10L21 3l-7 18-3-8-8-3ZM11 13L21 3"/></svg></button></div>
+<section><article><h2><svg width="24" height="24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 6h18M3 12h12M3 18h15"/></svg>Request</h2><form></form><footer></footer></article>
+<article><h2><svg width="26" height="24" stroke="currentColor" stroke-width="2" fill="none"><path d="M10 4C3 4 10 12 2 12c8 0 1 8 8 8M16 4c7 0 0 8 8 8-8 0-1 8-8 8"/></svg>Response<span id="status" data-testid="api-status" role="status"></span><span id="time"></span></h2>
+<div id="response" data-testid="api-response"></div></article></section></main></html>`
+}
+type ApiPlan = ReturnType<typeof prepareApi>
+type ApiResult = Awaited<ReturnType<typeof executeApi>>
+
+// This function runs in the recording page. Everything from the spec and response stays text.
+function mountApi(plan: ApiPlan) {
+  const get = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
+  const make = (name: string, text = "", css = "") => {
+    const node = document.createElement(name)
+    node.textContent = text
+    node.className = css
+    return node
+  }
+  const picker = get<HTMLButtonElement>("#picker"),
+    menu = get("#menu"),
+    send = get<HTMLButtonElement>("#send")
+  const form = get<HTMLFormElement>("form"),
+    response = get("#response"),
+    status = get("#status"),
+    time = get("#time")
+  get("#title").textContent = plan.title
+  document.title = plan.title
+  get("#format").textContent = plan.format
+  get("footer").textContent = plan.baseUrl
+  function message(text: string, busy = false) {
+    const box = make("div", "", "empty"),
+      wave = make("div", "", busy ? "signal busy" : "signal")
+    for (const [i, height] of [6, 12, 20, 12, 31, 52, 24, 14, 32, 21, 10, 6].entries()) {
+      const line = make("i")
+      line.style.setProperty("--h", height + "px")
+      line.style.setProperty("--d", i * -0.13 + "s")
+      wave.append(line)
+    }
+    box.append(wave, make("span", text))
+    response.replaceChildren(box)
+    status.textContent = time.textContent = ""
+  }
+  function render(result: ApiResult) {
+    status.textContent = [result.status, result.statusText].join(" ").trim()
+    status.classList.toggle("bad", result.status >= 400)
+    time.textContent = result.elapsed + " ms"
+    const fragment = document.createDocumentFragment()
+    function row(depth: number, pointer?: string) {
+      const line = make("div", "  ".repeat(depth), "row")
+      if (pointer !== undefined) line.dataset.testid = "api-field:" + pointer
+      fragment.append(line)
+      return line
+    }
+    // Chromium exposes the original numeric spelling, including integers wider than 53 bits.
+    class NumericToken {
+      constructor(readonly source: string) {}
+    }
+    function json(value: unknown, pointer = "", depth = 0, key?: string, comma = false) {
+      let line = row(depth, pointer)
+      if (key !== undefined) line.append(make("span", JSON.stringify(key), "key"), ": ")
+      if (value instanceof NumericToken) line.append(make("span", value.source, "number"))
+      else if (value !== null && typeof value === "object") {
+        const list = Array.isArray(value),
+          entries = Object.entries(value)
+        line.append(list ? "[" : "{")
+        entries.forEach(([name, item], i) =>
+          json(
+            item,
+            pointer + "/" + name.replaceAll("~", "~0").replaceAll("/", "~1"),
+            depth + 1,
+            list ? undefined : name,
+            i < entries.length - 1,
+          ),
+        )
+        if (entries.length) line = row(depth)
+        line.append(list ? "]" : "}")
+      } else {
+        const token = typeof value === "number" ? "number" : typeof value === "string" ? "string" : "literal"
+        line.append(make("span", JSON.stringify(value), token))
+      }
+      if (comma) line.append(",")
+    }
+    if (!result.text) fragment.append(make("div", "No response body", "empty"))
+    else {
+      let data: unknown
+      if (/json/i.test(result.contentType) || /^\s*[{[]/.test(result.text)) {
+        try {
+          data = JSON.parse(result.text, (_key: string, item: unknown, context?: { source?: string }) =>
+            typeof item === "number" && context?.source ? new NumericToken(context.source) : item,
+          )
+        } catch {}
+      }
+      if (data !== undefined) json(data)
+      else for (const text of result.text.split("\n")) row(0).append(text)
+    }
+    response.replaceChildren(fragment)
+    response.scrollTop = 0
+  }
+  function toggle(show: boolean) {
+    menu.hidden = !show
+    picker.setAttribute("aria-expanded", String(show))
+  }
+  function select(index: number) {
+    toggle(false)
+    const op = plan.operations[index]
+    get("h1").textContent = op.summary
+    get("p").textContent = op.description
+    get("p").hidden = !op.description
+    get("#method").textContent = op.method
+    get("#method").classList.toggle("post", op.method !== "GET")
+    message("Ready to send")
+    form.replaceChildren()
+    function input(id: string, name: string, value: string, kind: string, multi = false) {
+      const label = make("label", name)
+      const field = multi ? document.createElement("textarea") : document.createElement("input")
+      field.id = "input-" + id
+      field.dataset.testid = "api-" + field.id
+      label.setAttribute("for", field.id)
+      label.append(make("small", kind))
+      field.setAttribute("aria-label", name)
+      field.spellcheck = false
+      field.value = value
+      if (field instanceof HTMLTextAreaElement)
+        field.rows = Math.min(10, Math.max(1, value.split("\n").length))
+      form.append(label, field)
+      return field
+    }
+    const inputs = op.fields.map((f, i) => input(String(i), f.name, f.value, f.kind))
+    const body = op.body === undefined ? undefined : input("body", "Body", op.body, "", true)
+    const graphql =
+      op.graphql === undefined ? undefined : input("graphql", "Query", op.graphql, "GraphQL", true)
+    const variables = graphql
+      ? input("variables", "Variables", op.variables ?? "{}", "JSON", true)
+      : undefined
+    if (!form.childElementCount) form.append(make("p", "No parameters required."))
+    form.onsubmit = (e) => e.preventDefault()
+    function update() {
+      let path = op.path
+      const query = new URLSearchParams()
+      op.fields.forEach((field, i) => {
+        const value = inputs[i].value
+        if (field.kind === "path" && value)
+          path = path.replaceAll("{" + field.name + "}", encodeURIComponent(value))
+        if (field.kind === "query" && value) query.set(field.name, value)
       })
+      const endpoint = get("#path")
+      const url = new URL(path, "https://spotlight.invalid")
+      for (const [key, value] of query) url.searchParams.set(key, value)
+      endpoint.textContent = path.split("?")[0] + url.search
+      endpoint.scrollLeft = endpoint.scrollWidth
+      if (status.textContent) message("Ready to send")
+    }
+    form.oninput = update
+    update()
+    send.onclick = async () => {
+      toggle(false)
+      picker.disabled = send.disabled = true
+      form.inert = true
+      response.dataset.state = "pending"
+      message("Sending request…", true)
+      try {
+        const edits: ApiEdits = {
+          values: inputs.map((input) => input.value),
+          body: body?.value,
+          graphql: graphql?.value,
+          variables: variables?.value,
+        }
+        const res = await fetch("/send", { method: "POST", body: JSON.stringify({ index, edits }) })
+        if (!res.ok) throw Error(await res.text())
+        render(await res.json())
+        response.dataset.state = "done"
+      } catch (error) {
+        message(error instanceof Error ? error.message : "Request failed")
+        response.dataset.state = "error"
+      } finally {
+        picker.disabled = send.disabled = false
+        form.inert = false
+      }
+    }
+  }
+  picker.hidden = plan.operations.length < 2
+  picker.onclick = () => toggle(menu.hidden)
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") toggle(false)
+  })
+  plan.operations.forEach((op, index) => {
+    const button = make("button", op.method + "  " + op.summary)
+    button.dataset.testid = "api-op-" + index
+    button.onclick = () => select(index)
+    menu.append(button)
+  })
+  select(0)
+}
+
+async function openApiView(page: import("playwright-core").Page, plan: ApiPlan) {
+  const url = "https://spotlight.invalid/"
+  let pending = 0,
+    completed = 0,
+    failure: unknown
+  // A page-local route keeps the editor private. No listening port or CORS setup.
+  await page.route("**/*", async (route) => {
+    const request = route.request()
+    if (request.url() === url && request.method() === "GET")
+      return route.fulfill({ contentType: "text/html", body: apiMarkup() })
+    if (request.url() !== url + "send" || request.method() !== "POST") return route.abort()
+    pending++
+    try {
+      const { index, edits } = request.postDataJSON()
+      const result = await executeApi(plan.baseUrl, plan.operations[index], edits)
+      await route.fulfill({ json: result })
       completed++
     } catch (error) {
       failure = error
-      await route.abort().catch(() => {})
+      await route
+        .fulfill({ status: 400, body: error instanceof Error ? error.message : "API request failed" })
+        .catch(() => {})
+    } finally {
+      pending--
     }
   })
+  await page.goto(url)
+  await page.evaluate(mountApi, plan)
   return () => {
-    if (failure) throw new Error("API request failed", { cause: failure })
-    if (!sent)
-      throw Error("No request reached the configured API. Use Scalar Send and wait for the response.")
-    if (sent !== completed) throw Error("API request still pending. Wait for the response in run().")
+    if (failure) throw failure
+    if (pending) throw Error("API request still pending. Await api.send().")
+    if (!completed) throw Error("No request reached the configured API. Use api.send().")
   }
 }
+
 // Scripts and the interpreter depend on this port, never on browser objects.
 interface Driver {
   caption(text: string): Promise<void>
@@ -564,7 +1004,7 @@ interface Driver {
   scroll(dy: number): Promise<void>
   wait(ms: number): Promise<void>
   expect(target: string): Promise<void>
-  request(operation: string): Promise<void>
+  request(operation?: string): Promise<void>
   send(): Promise<void>
 }
 
@@ -612,7 +1052,7 @@ function parse(steps: string, api: boolean) {
       }
       case "request":
         if (!api) invalid()
-        action = (d) => d.request(arg)
+        action = (d) => d.request(arg === "first" ? undefined : arg)
         break
       case "send":
         if (arg || !api) invalid()
@@ -635,7 +1075,7 @@ function parse(steps: string, api: boolean) {
   }
 }
 
-function playwrightDriver(page: any, helpers: Awaited<ReturnType<typeof controls>>): Driver {
+function playwrightDriver(page: any, helpers: Awaited<ReturnType<typeof controls>>, plan?: ApiPlan): Driver {
   function locate(target: string) {
     const [kind, ...rest] = target.split("=")
     const value = rest.join("=")
@@ -655,16 +1095,29 @@ function playwrightDriver(page: any, helpers: Awaited<ReturnType<typeof controls
     drag: (a, b) => helpers.drag(locate(a), locate(b)),
     expect: (t) => locate(t).waitFor({ state: "visible" }),
     request: async (operation) => {
-      const buttons = page.getByRole("button", { name: /test request/i })
-      const button = operation === "first" ? buttons.first() : buttons.filter({ hasText: operation })
-      await helpers.click(button)
-      await helpers.wait(750)
+      if (!plan) throw Error("API controls require an openapi or api target")
+      const matches =
+        operation === undefined
+          ? [plan.operations[0]]
+          : plan.operations.filter((op) => [op.id, op.path, op.method + " " + op.path].includes(operation))
+      if (!matches.length) throw Error("Unknown API operation: " + operation)
+      if (matches.length !== 1) throw Error("Ambiguous API operation, select by ID: " + operation)
+      if (plan.operations.length > 1) {
+        await helpers.click(page.getByTestId("api-picker"))
+        await helpers.click(page.getByTestId("api-op-" + plan.operations.indexOf(matches[0])))
+      } else await helpers.move(page.getByTestId("api-path"))
     },
-    send: () => helpers.click(page.getByRole("button", { name: /send request/i }).last()),
+    send: async () => {
+      const response = page.getByTestId("api-response")
+      await helpers.click(page.getByTestId("api-send"))
+      await page
+        .locator('[data-testid="api-response"]:is([data-state="done"],[data-state="error"])')
+        .waitFor()
+      if ((await response.getAttribute("data-state")) === "error") throw Error(await response.innerText())
+    },
   }
 }
 
-// The script sees this interface only. Browser handles stay inside the adapter.
 export type ScreenshotOptions = { path?: string; fullPage?: boolean; overlays?: boolean }
 type TextMatch = string | RegExp
 type MatchOptions = { exact?: boolean }
@@ -718,10 +1171,22 @@ export interface DemoContext {
     wait(ms: number): Promise<void>
     screenshot(path: string, options?: Omit<ScreenshotOptions, "path">): Promise<Uint8Array>
   }
-  scalar: { request(operation?: string): Promise<void>; send(): Promise<void> }
+  api: DemoApi
+  /** @deprecated Use api instead. */
+  scalar: Pick<DemoApi, "request" | "send">
+}
+export interface DemoApi {
+  request(operation?: string): Promise<void>
+  send(): Promise<void>
+  field(pointer: string): DemoLocator
+  focus(pointer?: string): Promise<void>
 }
 export type Demo = { video?: boolean; dispose?(): void | Promise<void> } & (
-  | (({ url: string; interactive?: boolean; openapi?: never } | { openapi: object; url?: never }) & {
+  | ((
+      | { url: string; interactive?: boolean; openapi?: never; api?: never }
+      | { openapi: object; url?: never; api?: never }
+      | { api: ApiConfig; openapi?: never; url?: never }
+    ) & {
       terminal?: never
       run(context: DemoContext): Promise<void>
     })
@@ -729,6 +1194,7 @@ export type Demo = { video?: boolean; dispose?(): void | Promise<void> } & (
       terminal: TerminalConfig
       url?: never
       openapi?: never
+      api?: never
       run(context: DemoContext & { terminal: DemoTerminal }): Promise<void>
     }
 )
@@ -811,8 +1277,51 @@ function domAdapter(
     handles.set(locator, el)
     return locator
   }
-  function requireScalar() {
-    if (!api) throw Error("Scalar controls require an openapi target")
+  function requireApi() {
+    if (!api) throw Error("API controls require an openapi or api target")
+  }
+  const apiControls: DemoApi = {
+    async request(operation) {
+      requireApi()
+      await driver.request(operation)
+    },
+    async send() {
+      requireApi()
+      await driver.send()
+    },
+    field(pointer) {
+      requireApi()
+      return wrap(browserPage.getByTestId("api-field:" + pointer))
+    },
+    async focus(pointer) {
+      requireApi()
+      await browserPage
+        .locator("[data-focused]")
+        .evaluateAll((rows: HTMLElement[]) => rows.forEach((row) => delete row.dataset.focused))
+      if (pointer === undefined) return
+      const field = browserPage.getByTestId("api-field:" + pointer)
+      if (!(await field.count())) throw Error("No response field at JSON Pointer: " + pointer)
+      await field.evaluate(async (row: HTMLElement) => {
+        const panel = row.parentElement!
+        const start = panel.scrollTop
+        const distance =
+          row.getBoundingClientRect().top -
+          panel.getBoundingClientRect().top +
+          (row.clientHeight - panel.clientHeight) / 2
+        const began = performance.now()
+        await new Promise<void>((resolve) => {
+          function frame(now: number) {
+            const progress = Math.min(1, Math.max(0, (now - began) / 360))
+            panel.scrollTop = start + (distance * (1 - Math.cos(progress * Math.PI))) / 2
+            if (progress < 1) requestAnimationFrame(frame)
+            else resolve()
+          }
+          requestAnimationFrame(frame)
+        })
+        row.dataset.focused = "true"
+      })
+      await h.wait(260)
+    },
   }
   return {
     page: {
@@ -833,15 +1342,10 @@ function domAdapter(
       wait: h.wait,
       screenshot: (path, options) => shot(browserPage, { ...options, path }),
     },
+    api: apiControls,
     scalar: {
-      request: async (operation = "first") => {
-        requireScalar()
-        await driver.request(operation)
-      },
-      send: async () => {
-        requireScalar()
-        await driver.send()
-      },
+      request: (operation) => apiControls.request(operation === "first" ? undefined : operation),
+      send: apiControls.send,
     },
   }
 }

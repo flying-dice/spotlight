@@ -5,7 +5,7 @@
   <img align="right" width="88" height="88" src="brand/light.jpg" alt="Spotlight">
 </picture>
 
-Record a website, a REST API in Scalar, or a real terminal with a short TypeScript file. Spotlight writes silent **1440 × 1080 (4:3)** WebM video and PNG screenshots. Cursor movement, clicks, typing counts, keyboard shortcuts, captions and zoom are illustrated as the script runs.
+Record a website, an HTTP, GraphQL or OpenAPI walkthrough, or a real terminal with a short TypeScript file. Spotlight writes silent **1440 × 1080 (4:3)** WebM video and PNG screenshots. Cursor movement, clicks, typing counts, keyboard shortcuts, captions and zoom are illustrated as the script runs.
 
 ## Moving from DemoScript
 
@@ -15,9 +15,9 @@ The command is now `spotlight`. Run `bunx github:flying-dice/spotlight my-demo.t
 
 Select a preview to open its full-resolution WebM. These recordings use local fixtures and a shell echo command.
 
-| [Browser](media/web.webm) | [Scalar API](media/books.webm) | [Terminal](media/terminal.webm) |
+| [Browser](media/web.webm) | [OpenAPI](media/books.webm) | [Terminal](media/terminal.webm) |
 | --- | --- | --- |
-| [![Search the market and focus on stock](media/web.gif)](media/web.webm) | [![Send a GET request and show the response](media/books.gif)](media/books.webm) | [![Correct a command and highlight its output](media/terminal.gif)](media/terminal.webm) |
+| [![Search the market and focus on stock](media/web.gif)](media/web.webm) | [![Change the library branch and highlight available copies](media/books.gif)](media/books.webm) | [![Correct a command and highlight its output](media/terminal.gif)](media/terminal.webm) |
 | [Web script](examples/web.ts) | [OpenAPI and script](examples/books.ts) | [Terminal script](examples/terminal.ts) |
 
 ## Install
@@ -45,7 +45,7 @@ curl.exe -fsSLo install.cmd https://github.com/flying-dice/spotlight/releases/la
 install.cmd
 ```
 
-Review downloaded scripts before running them. CMD checks the pinned PowerShell installer before invoking it. For a specific release, pass `--version v0.1.2` to Bash or `-Version v0.1.2` to either Windows installer. Change the destination with `--install-dir DIR` or `-InstallDir DIR`.
+Review downloaded scripts before running them. CMD checks the pinned PowerShell installer before invoking it. For a specific release, pass `--version v0.2.0` to Bash or `-Version v0.2.0` to either Windows installer. Change the destination with `--install-dir DIR` or `-InstallDir DIR`.
 
 ## Update the standalone CLI
 
@@ -55,7 +55,7 @@ spotlight self-update --check
 spotlight self-update
 ```
 
-The updater checks the latest published stable GitHub release, verifies the checksum and executable version, and refuses downgrades. It needs write access to the installation directory. Windows keeps the previous executable as `spotlight.exe.previous`. Bun users can pin a release with `bunx github:flying-dice/spotlight#v0.1.2 my-demo.ts`.
+The updater checks the latest published stable GitHub release, verifies the checksum and executable version, and refuses downgrades. It needs write access to the installation directory. Windows keeps the previous executable as `spotlight.exe.previous`. Bun users can pin a release with `bunx github:flying-dice/spotlight#v0.2.0 my-demo.ts`.
 
 ## Sign in before recording
 
@@ -75,7 +75,7 @@ On Windows x64, Linux x64 (including Ubuntu in WSL) or macOS (Intel and Apple Si
 bunx github:flying-dice/spotlight my-demo.ts
 ```
 
-Bun fetches the package and its pinned dependencies on first use. The package includes Playwright, Scalar and xterm.js. Linux x64 uses packaged Chromium and FFmpeg. On Windows and macOS the source CLI automatically fetches the matching browser and encoder into the Playwright cache on first recording or build. Internet access is required for that step. Use a standard Linux desktop or WSL installation with Chromium system libraries and fonts. Allow several hundred MB of free space. A second argument sets the output path. Existing files are protected.
+Bun fetches the package and its pinned dependencies on first use. The package includes Playwright and xterm.js. Linux x64 uses packaged Chromium and FFmpeg. On Windows and macOS the source CLI automatically fetches the matching browser and encoder into the Playwright cache on first recording or build. Internet access is required for that step. Use a standard Linux desktop or WSL installation with Chromium system libraries and fonts. Allow several hundred MB of free space. A second argument sets the output path. Existing files are protected.
 
 Save this as **my-demo.ts** for a first run with no external website.
 
@@ -98,7 +98,7 @@ export default {
 
 Use `page` for scoped DOM locators, input, navigation and inspection. Use `capture` for captions, delays and PNGs. Screenshots omit the input overlays by default. Pass `{ overlays: true }` to include them, or `{ fullPage: true }` for the entire document. Set `video: false` beside `run` to skip video. Paths resolve beside the WebM. The output directory is created automatically.
 
-The [web example](examples/web.ts) captures a result element. The [bookshop example](examples/books.ts) uses `scalar.request("/books")`, `scalar.send()` and DOM queries to verify a live response. The [market example](examples/api.ts) retains the legacy steps syntax. Choose either `run` or `steps`. The bundled help lists the supported methods.
+The [web example](examples/web.ts) captures a result element. The [library example](examples/books.ts) uses `api.send()` and `api.focus()` to highlight a live result. The [market example](examples/api.ts) retains the legacy steps syntax. Choose either `run` or `steps`. The bundled help lists the supported methods.
 
 For editor completion with a locally installed package, use `import type { Demo } from "spotlight"` and end the exported object with `satisfies Demo`. No runtime import is needed.
 
@@ -106,7 +106,7 @@ See [the agent skill](skills/spotlight/SKILL.md) for the command reference and t
 
 ## Bundled help and skill installer
 
-Run the same commands with the standalone binary by replacing `bunx github:flying-dice/spotlight` with `./dist/spotlight`. Help includes web and Scalar examples and the full command reference. Both commands work offline once the package or binary is available.
+Run the same commands with the standalone binary by replacing `bunx github:flying-dice/spotlight` with `./dist/spotlight`. Help includes web and API examples and the full command reference. Both commands work offline once the package or binary is available.
 
 ```sh
 bunx github:flying-dice/spotlight --help
@@ -125,16 +125,73 @@ bunx github:flying-dice/spotlight install-skill --dir ./other-agent/skills
 
 Each command installs `spotlight/SKILL.md` under the selected directory. Repeat for other tools. Identical copies stay unchanged. Use `--force` to replace a modified copy. When running in WSL, user paths refer to the Linux home directory.
 
-## Record a REST API
+## Record an API
 
-[Market inventory](examples/api.ts) and [Bookshop](examples/books.ts) include disposable local APIs. The recorder starts Scalar on a temporary loopback port, loads the OpenAPI object and routes browser requests to the first server's origin and base path. Use an absolute URL. Redirects outside that scope are blocked. Every API demo must send a request and wait for its result. HTTP error responses can be demonstrated. Transport errors fail the recording.
+Spotlight opens one operation at a time. The left pane shows editable inputs. The right pane shows the live status, elapsed time and response. Focus a row to keep its siblings in view, or zoom in for a close-up. The recorder hosts this view privately inside Chromium. Only the requests you send go to the service.
+
+| [HTTP · reserve a copy](media/http.webm) | [GraphQL · count editions](media/graphql.webm) |
+| --- | --- |
+| [![JSON request and highlighted reservation state](media/reservation.png)](media/http.webm) | [![GraphQL query and highlighted edition count](media/editions.png)](media/graphql.webm) |
+| [HTTP script](examples/http.ts) | [GraphQL script](examples/graphql.ts) |
+
+Run any of these self-contained demos from the checkout. Each starts a temporary local service, records the result and shuts the service down.
 
 ```sh
 bun install --frozen-lockfile
-./spotlight.ts examples/web.ts
-./spotlight.ts examples/api.ts
-./spotlight.ts examples/books.ts
+bun spotlight.ts examples/books.ts
+bun spotlight.ts examples/http.ts
+bun spotlight.ts examples/graphql.ts
 ```
+
+### Start from a request
+
+Use an `api` target with an absolute HTTP(S) base URL and one or more operations. This example expects a running service that returns a JSON object with an `available` count.
+
+```ts
+export default {
+  api: {
+    title: "Library API",
+    baseUrl: "http://127.0.0.1:3000",
+    operations: [{
+      id: "getBook",
+      summary: "Check book availability",
+      path: "/books/{bookId}",
+      params: { bookId: "482" },
+      query: { branch: "Central" },
+    }],
+  },
+  async run({ api, page, capture }) {
+    await api.request("getBook")
+    await page.getByLabel("branch").fill("Riverside")
+    await api.send()
+    await api.focus("/available")
+    await capture.screenshot("stock.png")
+    await capture.zoom(api.field("/available"), { padding: 60 })
+    await capture.wait(1000)
+    await capture.resetZoom()
+    await api.focus()
+  },
+}
+```
+
+- **HTTP** defaults to GET. Set `method`, `params`, `query`, `headers` and `body` as needed. Inputs are strings. An object body becomes JSON. A string body is sent literally. Set a Content-Type header for other formats.
+- **GraphQL** uses `graphql` for the query or mutation and `variables` for a JSON object. The recorder sends a JSON POST to the operation path. The query and variables stay editable. Check for GraphQL errors even on HTTP 200. The [example](examples/graphql.ts) serves a fixture for one query.
+- **OpenAPI 3** uses the top-level `openapi` object instead of `api`. The [library example](examples/books.ts) shows path and query parameters. Spotlight reads the first server URL, operation summaries, path, query and header parameters, and JSON request examples. Use inline definitions or direct local component references. External references, cookie parameters and multipart forms are outside this view.
+
+### Direct the viewer’s attention
+
+| Script | Result |
+| --- | --- |
+| `await api.request()` | Select the first operation. Pass a unique ID, path or `"POST /books"` to choose another. |
+| `await page.getByLabel("Body").fill(json)` | Edit the request with illustrated typing. Use parameter names, `Query` or `Variables` for other inputs. |
+| `await api.send()` | Send once and wait for the result. Inspect `page.getByTestId("api-status")` and `page.getByTestId("api-response")`. |
+| `await api.focus("/data/books/0/title")` | Scroll to and highlight one row by JSON Pointer. Escape a tilde as `~0` and a slash as `~1` within a key. |
+| `api.field("/data/books/0/title")` | Get a row locator for reading, screenshots or zoom. |
+| `await api.focus()` | Clear the highlight. |
+
+Use disposable inputs. Header values, variables and results are visible. Requests stay within the configured origin and base path. Redirect responses are shown without being followed. HTTP errors can be part of a demo. Transport failures stop the recording.
+
+The old `scalar.request()` and `scalar.send()` calls and [legacy steps](examples/api.ts) still work. Replace selectors tied to Scalar’s interface with the labels and locators above.
 
 ## Focus the recording
 

@@ -45,6 +45,285 @@ for (const name of ["web", "api", "books"]) {
     60000,
   )
 }
+async function apiDemo(name: string, target: object, actions: string) {
+  const script = name + ".ts"
+  await Bun.write(
+    join(scratch, script),
+    `export default {
+      ...${JSON.stringify(target)}, video: false,
+      async run({api, scalar, page, capture}) { ${actions} }
+    }`,
+  )
+  return run(script)
+}
+
+test("HTTP edits reach the server and focus picks one exact JSON row", async () => {
+  const requests: { method: string; url: string; edition: string | null; body: unknown }[] = []
+  const service = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      requests.push({
+        method: req.method,
+        url: req.url,
+        edition: req.headers.get("X-Edition"),
+        body: await req.json(),
+      })
+      const book = { "title/~": "Dune" }
+      return Response.json({ books: [book, book] }, { status: 201 })
+    },
+  })
+  try {
+    const baseUrl = service.url.origin + "/v1"
+    const path = "/books/{id}"
+    const operations = [
+      { id: "read", summary: "Find a book", path, params: { id: "1" } },
+      {
+        id: "save",
+        summary: "Save a book",
+        method: "POST",
+        path,
+        params: { id: "1" },
+        query: { shelf: "old", cursor: "" },
+        headers: { "X-Edition": "second" },
+        body: { stock: 1 },
+      },
+    ]
+    const result = await apiDemo(
+      "save",
+      { api: { title: "Library", baseUrl, operations } },
+      `
+      await api.request("POST /books/{id}")
+      await page.getByLabel("id").fill("42")
+      await page.getByLabel("shelf").fill("A&B")
+      await page.getByLabel("Body").fill('{"stock":7}')
+      await api.send()
+      const status = page.getByTestId("api-status")
+      if (!(await status.innerText()).includes("201")) throw Error("Missing 201")
+      const pointer = "/books/1/title~1~0"
+      const row = api.field(pointer)
+      const text = await row.innerText()
+      if (!text.includes("title/~") || !text.includes("Dune")) throw Error("Wrong row: " + text)
+      await api.focus(pointer)
+      const focused = page.locator('[data-focused="true"]')
+      if (await focused.count() !== 1 || await row.getAttribute("data-focused") !== "true" ||
+          await focused.getAttribute("data-testid") !== "api-field:" + pointer)
+        throw Error("Expected exactly the second title to be focused")
+      if (!(await page.getByTestId("api-field:/books/0/title~1~0").isVisible()))
+        throw Error("Missing sibling title")
+      await capture.zoom(row, {duration:100})
+      await capture.screenshot("focused.png")
+      await capture.resetZoom()
+      await api.focus()
+      if (await focused.count()) throw Error("Focus still active")
+      await api.request("read")
+      if (await row.count() || (await status.innerText()).includes("201") ||
+          (await page.getByTestId("api-method").innerText()).trim() !== "GET")
+        throw Error("Operation did not change cleanly")
+    `,
+    )
+    expect(result.error).toBe("")
+    expect(result.status).toBe(0)
+    expect(requests).toEqual([
+      { method: "POST", url: baseUrl + "/books/42?shelf=A%26B", edition: "second", body: { stock: 7 } },
+    ])
+    expect(Bun.file(join(scratch, "focused.png")).size).toBeGreaterThan(1000)
+  } finally {
+    service.stop(true)
+  }
+}, 60000)
+
+test("GraphQL sends the edited query and variables as JSON", async () => {
+  const requests: { method: string; url: string; type: string | null; body: unknown }[] = []
+  const service = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      requests.push({
+        method: req.method,
+        url: req.url,
+        type: req.headers.get("content-type")?.split(";")[0] ?? null,
+        body: await req.json(),
+      })
+      return Response.json({ data: { stock: 84 } })
+    },
+  })
+  try {
+    const api = {
+      title: "Inventory",
+      baseUrl: service.url.origin,
+      operations: [
+        { id: "stock", summary: "Count items", path: "/graphql", graphql: "{ stock }", variables: { n: 1 } },
+      ],
+    }
+    const result = await apiDemo(
+      "graphql",
+      { api },
+      `
+      await api.request()
+      await page.getByLabel("Query").fill("query($n:Int!){stock(id:$n)}")
+      await page.getByLabel("Variables").fill('{"n":2}')
+      await api.send()
+      if (!(await api.field("/data/stock").innerText()).includes("84")) throw Error("Missing stock")
+    `,
+    )
+    expect(result.error).toBe("")
+    expect(result.status).toBe(0)
+    expect(requests).toEqual([
+      {
+        method: "POST",
+        url: api.baseUrl + "/graphql",
+        type: "application/json",
+        body: { query: "query($n:Int!){stock(id:$n)}", variables: { n: 2 } },
+      },
+    ])
+  } finally {
+    service.stop(true)
+  }
+}, 60000)
+
+test("OpenAPI alias shows live HTTP errors as text and leaves redirects unfollowed", async () => {
+  const requests: string[] = []
+  const service = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      const path = new URL(req.url).pathname
+      requests.push(path)
+      if (path === "/v1/moved") return Response.redirect(new URL("/v1/destination", req.url), 302)
+      return new Response("<b>Out of stock</b>", { status: 409, headers: { "Content-Type": "text/html" } })
+    },
+  })
+  try {
+    const openapi = {
+      openapi: "3.0.3",
+      info: { title: "Shop", version: "1" },
+      servers: [{ url: service.url.origin + "/v1/" }],
+      paths: {
+        "/moved": { get: { summary: "Find store", responses: { 302: { description: "Moved" } } } },
+        "/stock": {
+          get: {
+            operationId: "check",
+            summary: "Check stock",
+            responses: { 409: { description: "Unavailable" } },
+          },
+        },
+      },
+    }
+    const result = await apiDemo(
+      "shop",
+      { openapi },
+      `
+      const status = page.getByTestId("api-status")
+      await scalar.request("/moved")
+      await scalar.send()
+      if (!(await status.innerText()).includes("302")) throw Error("Missing redirect")
+      await api.request("check")
+      await api.send()
+      if (!(await status.innerText()).includes("409")) throw Error("Missing HTTP error")
+      const response = page.getByTestId("api-response")
+      if (!(await response.innerText()).includes("<b>Out of stock</b>") || await response.locator("b").count())
+        throw Error("Response was interpreted as HTML")
+    `,
+    )
+    expect(result.error).toBe("")
+    expect(result.status).toBe(0)
+    expect(requests).toEqual(["/v1/moved", "/v1/stock"])
+  } finally {
+    service.stop(true)
+  }
+}, 60000)
+
+test("operation IDs, query overrides and large response IDs stay exact", async () => {
+  const calls: string[] = []
+  const service = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      calls.push(req.url)
+      return new Response("[" + "0,".repeat(300) + "9007199254740993]", {
+        headers: { "content-type": "application/json" },
+      })
+    },
+  })
+  try {
+    const baseUrl = service.url.origin
+    const result = await apiDemo(
+      "ids",
+      {
+        api: {
+          title: "List",
+          baseUrl,
+          operations: [
+            { id: "other", summary: "Other", path: "/other" },
+            { id: "first", summary: "IDs", path: "/ids?sort=asc", query: { sort: "desc" } },
+          ],
+        },
+      },
+      `
+      await api.request("first")
+      if(await page.getByTestId("api-path").innerText()!=="/ids?sort=desc")throw Error("Wrong preview")
+      await api.send()
+      await api.focus("/300")
+      if((await api.field("/300").innerText()).trim()!=="9007199254740993")throw Error("Value changed")
+    `,
+    )
+    expect(result.error).toBe("")
+    expect(calls).toEqual([baseUrl + "/ids?sort=desc"])
+    const cookie = await apiDemo(
+      "cookie",
+      {
+        openapi: {
+          openapi: "3.0.3",
+          info: { title: "Required cookie" },
+          servers: [{ url: baseUrl }],
+          paths: { "/books": { get: { parameters: [{ in: "cookie", name: "view", required: true }] } } },
+        },
+      },
+      "await api.send()",
+    )
+    expect(cookie.status).not.toBe(0)
+    expect(cookie.error).toContain("cookie")
+    expect(calls.length).toBe(1)
+  } finally {
+    service.stop(true)
+  }
+}, 60000)
+
+test("reject unsafe paths, ambiguous selectors and missing inputs before making a request", async () => {
+  const requests: string[] = []
+  const service = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      requests.push(req.url)
+      return Response.json({})
+    },
+  })
+  try {
+    const baseUrl = service.url.origin + "/v1"
+    const read = { id: "read", summary: "Find a book", path: "/books" }
+    const save = { id: "save", summary: "Add a book", path: "/books", method: "POST" }
+    for (const [name, operations, selector, diagnostic] of [
+      ["outside", [{ ...read, path: "/../v10/books" }], "read", /path|base/i],
+      ["absolute", [{ ...read, path: service.url.origin + "/outside" }], "read", /path|base/i],
+      ["required", [{ ...read, path: "/books/{id}" }], "read", /required.*id/i],
+      ["ambiguous", [read, save], "/books", /ambiguous|multiple|more than one/i],
+    ] as const) {
+      const result = await apiDemo(
+        name,
+        { api: { title: "Library", baseUrl, operations } },
+        `await api.request(${JSON.stringify(selector)}); await api.send()`,
+      )
+      expect(result.status).not.toBe(0)
+      expect(result.error).toMatch(diagnostic)
+    }
+    expect(requests).toEqual([])
+  } finally {
+    service.stop(true)
+  }
+}, 90000)
+
 test("transport failure does not publish a video", async () => {
   const fixture = await Bun.file(join(import.meta.dir, "examples/api.ts")).text()
   await Bun.write(
@@ -87,7 +366,7 @@ test("offline help and safe skill installation", async () => {
     "install-skill",
     "caption",
     "openapi",
-    "scalar.request",
+    "api.request",
     "screenshot",
     "getByRole",
     "capture.zoom",

@@ -1,6 +1,6 @@
 ---
 name: spotlight
-description: Record captioned website, terminal and REST API walkthroughs with focus zoom, interact with page elements, take PNG screenshots, author OpenAPI specs and demonstrate requests in local Scalar.
+description: Record captioned website, terminal and API walkthroughs with focus zoom, interact with page elements, take PNG screenshots, and demonstrate OpenAPI, HTTP and GraphQL requests with focused responses.
 ---
 
 Write one trusted my-demo.ts with a default export. Run on Windows x64, Linux x64, WSL or macOS with Bun 1.4.5 or newer. Use fresh paths for each take.
@@ -41,22 +41,37 @@ Use await page.screenshot({ path: "view.png" }) for the viewport, fullPage: true
 
 ## API
 
-Replace url with openapi, a literal OpenAPI 3.0.3 object. Include info.title, version, description, absolute servers[0].url, tags, operationId, summary, typed parameters and responses, and realistic examples. The CLI serves Scalar locally and shuts it down on exit. Supply a running API. For a requested fixture use a top-level Bun.serve on 127.0.0.1 and port 0, set servers to [{ url: api.url.origin }], and provide dispose() { api.stop(true) } beside run.
+Build the recording around one question and one observable answer. Choose one target. The built-in view keeps the inputs beside the live result and reserves the bottom for captions.
+
+- For OpenAPI, use `openapi` with an OpenAPI 3 object. Include info.title, version, an absolute servers[0].url, a concise summary, operationId, typed parameters, examples and meaningful responses. Set path, query or header inputs with parameter examples. Supply an application/json example for a request body.
+- For HTTP without a spec, use `api: { title, baseUrl, operations: [{ id, summary, path, method, params, query, headers, body }] }`. Only id, summary and path are required per operation. Method defaults to GET. Use a leading slash, `params` for path placeholders, string values for inputs, and a JSON object or literal string for body.
+- For GraphQL, set `graphql` to a query string and `variables` to an object on the operation. Spotlight posts JSON to the given path. Use the Query and Variables labels to edit them. Check the response for errors even when the status is 200.
 
 ```ts
-async function run({ page, capture, scalar }) {
-  await capture.caption("Check inventory")
-  await scalar.request("/oranges")
-  await scalar.send()
-  await page.getByText("42", { exact: true }).last().waitFor()
-  await capture.screenshot("response.png")
-  await capture.caption("The API returned 42 items")
+export default {
+  api: {
+    title: "Market inventory",
+    baseUrl: "http://127.0.0.1:3000",
+    operations: [{ id: "stock", summary: "Check orange stock", path: "/oranges", query: { store: "East" } }],
+  },
+  async run({ api, page, capture }) {
+    await api.request("stock")
+    await page.getByLabel("store").fill("West")
+    await capture.caption("Check stock at the west branch")
+    await api.send()
+    await api.focus("/stock")
+    await capture.screenshot("stock.png")
+    await capture.zoom(api.field("/stock"), { padding: 50 })
+    await capture.wait(900)
+    await capture.resetZoom()
+    await api.focus()
+  },
 }
 ```
 
-Use scalar.request() for the first operation or pass a unique path. Fill parameters through locators before sending. Check a real response distinct from the example. Use only authorized requests and disposable data. Inspect recordings and PNGs for legibility and private information. Report paths, fixtures and limitations.
+Use a running service. For a requested fixture, create a top-level Bun.serve on 127.0.0.1 and port 0, use its url.origin, and provide dispose() { service.stop(true) } beside run. Select the first operation with api.request() or supply a unique ID, path or method and path such as "POST /books". Edit inputs by name and JSON via the Body label. api.send() waits for the response. Read page.getByTestId("api-status") and verify the actual data. Use JSON Pointer, e.g. /data/books/0/title, to focus an exact row or get its locator. Escape ~ as ~0 and / as ~1 inside a key. Clear the highlight with api.focus(). Use page.getByTestId("api-response") for plain text.
 
-Legacy scripts can still provide a steps string instead of run. Never combine both.
+Use only authorized requests and disposable data. Inputs, headers and results can appear on screen. Inspect recordings before sharing. Report paths, fixtures and limitations. Older scalar.request and scalar.send calls still work. Legacy steps and run are mutually exclusive.
 
 ## Focus the recording
 

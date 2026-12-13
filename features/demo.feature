@@ -15,7 +15,7 @@ Feature: Record a demonstration from a script
   @AC3
   Scenario: Demonstrate a live API
     Given an OpenAPI document describing a running fruit API
-    When I record an API demo that sends a request through Scalar
+    When I record an API demo that sends a request through the API view
     Then the video shows the local reference and the response returned by the fruit API
 
   @AC4
@@ -67,7 +67,7 @@ Feature: Record a demonstration from a script
 
   @AC12
   Scenario: Illustrate an API response
-    When the callback opens a Scalar operation and sends a request
+    When the callback opens an API operation and sends a request
     Then it can locate and capture the returned value
   @AC14
   Scenario: Build a standalone recorder on each native host
@@ -101,3 +101,18 @@ Feature: Record a demonstration from a script
     When I use terminal help and open the sign-in viewer
     Then the help has amber and cyan accents and the viewer shows the packaged logo
     And redirected help and version output are plain text
+
+  Scenario: Show a particular result in a recording
+    Given a raw HTTP operation with editable path, query and request body
+    When I send it and focus an array item by JSON Pointer
+    Then the matching row is emphasized beside the request until I clear focus
+    And selecting another operation clears the result
+
+  Scenario: Demonstrate a GraphQL query
+    When I edit the variables and send the query
+    Then the viewer sees the live response from the configured endpoint
+
+  Scenario: Show errors without leaving the configured service
+    When the API returns a redirect or HTTP error
+    Then the viewer sees the returned status and no redirect is followed
+    And a request outside the configured base fails the demo

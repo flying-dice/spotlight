@@ -1,6 +1,6 @@
 {
   "name": "spotlight",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "bin": {
     "spotlight": "./spotlight.ts"
   },
@@ -9,7 +9,6 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@scalar/api-reference": "1.88.0",
     "@xterm/xterm": "6.0.0",
     "playwright-core": "1.66.0"
   },

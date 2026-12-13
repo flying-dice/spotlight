@@ -1,60 +1,50 @@
-const cors: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Headers": "*",
-}
-
-const api = Bun.serve({
+// A real HTTP fixture. The OpenAPI example deliberately differs from the live count.
+const library = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch(req) {
-    if (req.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: cors })
-    }
-    const { pathname } = new URL(req.url)
-    if (req.method === "GET" && pathname === "/books") {
-      return Response.json({ available: 37 }, { headers: cors })
-    }
-    return Response.json({ error: "Not Found" }, { status: 404, headers: cors })
+  fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname !== "/books/482") return Response.json({ error: "Unknown book" }, { status: 404 })
+    const branch = url.searchParams.get("branch")
+    return Response.json({
+      id: 482,
+      title: "The Tempest",
+      author: "William Shakespeare",
+      branch,
+      available: branch === "Riverside" ? 37 : 8,
+      reserved: 6,
+    })
   },
 })
 
 export default {
   openapi: {
     openapi: "3.0.3",
-    info: {
-      title: "Library Inventory API",
-      version: "1.0.0",
-      description: "A local fixture API that reports how many books are currently available to borrow.",
-    },
-    servers: [{ url: api.url.origin, description: "Local fixture server" }],
-    tags: [{ name: "Books", description: "Book availability" }],
+    info: { title: "Library API", version: "1.0.0", description: "Look up books across city branches." },
+    servers: [{ url: library.url.origin }],
     paths: {
-      "/books": {
+      "/books/{bookId}": {
         get: {
-          tags: ["Books"],
-          operationId: "getBookAvailability",
-          summary: "Get available book count",
-          description: "Returns the number of books currently available to borrow.",
+          operationId: "getBook",
+          summary: "Check book availability",
+          description: "Find a title and see how many copies are ready to borrow.",
+          parameters: [
+            { name: "bookId", in: "path", required: true, schema: { type: "integer" }, example: 482 },
+            { name: "branch", in: "query", required: true, schema: { type: "string" }, example: "Central" },
+          ],
           responses: {
             "200": {
-              description: "Current book availability",
+              description: "Stock at this branch",
               content: {
                 "application/json": {
                   schema: {
                     type: "object",
-                    required: ["available"],
                     properties: {
-                      available: {
-                        type: "integer",
-                        format: "int32",
-                        minimum: 0,
-                        description: "Number of books available to borrow",
-                        example: 5,
-                      },
+                      title: { type: "string" },
+                      available: { type: "integer", minimum: 0 },
                     },
                   },
-                  example: { available: 5 },
+                  example: { title: "The Tempest", available: 5 },
                 },
               },
             },
@@ -63,20 +53,24 @@ export default {
       },
     },
   },
-  async run({ page, capture, scalar }) {
-    await capture.caption("Check how many books are available")
-    await scalar.request("/books")
-    await capture.caption("Send a GET request to /books")
-    await scalar.send()
-    const available = page.getByText("37", { exact: true }).last()
-    await available.waitFor()
-    await capture.caption("The live API reports " + (await available.innerText()) + " books available")
-    await capture.zoom(available, { scale: 2, padding: 135 })
+  async run({ api, page, capture }) {
+    await api.request("getBook")
+    await capture.caption("Look up The Tempest at Riverside")
+    await page.getByLabel("branch").fill("Riverside")
+    await capture.wait(500)
+    await api.send()
+    const copies = api.field("/available")
+    if (!(await copies.innerText()).includes("37")) throw Error("Unexpected stock")
+    await capture.wait(500)
+    await api.focus("/available")
+    await capture.caption("Riverside has 37 copies ready to borrow")
     await capture.screenshot("books.png")
-    await capture.wait(1000)
+    await capture.wait(950)
+    await capture.zoom(copies, { scale: 1.65, padding: 65, dim: 0.42 })
+    await capture.wait(1200)
     await capture.resetZoom()
   },
   dispose() {
-    api.stop(true)
+    library.stop(true)
   },
 }
